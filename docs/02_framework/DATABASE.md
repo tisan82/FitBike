@@ -95,3 +95,5 @@ Schema 변경은 사용자 승인 없이 수행하지 않는다. Production quer
 # Nationwide service-shop visibility
 
 Public service-shop eligibility is `20_service_shop.is_active = true` and `verification_status IN ('VERIFIED','DISCOVERED')`. DISCOVERED remains a source/verification state, not a claim that a shop is verified. Public lookup functions are `SECURITY INVOKER`, so table RLS remains effective; inactive and HOLD rows are excluded.
+
+Customer-facing region navigation uses `service_region_category` and `service_region_category_mapping` through their public `SECURITY INVOKER` RPCs. It must not infer 시·군·구·동 choices directly from legacy address columns. Category-filtered shop search keeps the same public eligibility predicate and uses `get_service_region_category_shop_ids`; invalid or inactive category IDs fail closed.

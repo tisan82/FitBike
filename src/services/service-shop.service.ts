@@ -1,7 +1,7 @@
 import { createServerSupabaseClient } from "@/lib/supabase/server";
-import type { ServiceShop, ServiceShopRegions, ServiceShopSearchResponse, ServiceType } from "@/features/service-shop/types/service-shop.types";
+import type { ServiceRegionCategory, ServiceShop, ServiceShopRegions, ServiceShopSearchResponse, ServiceType } from "@/features/service-shop/types/service-shop.types";
 
-export type ServiceShopSearchInput = { mode: "region" | "nearby" | "search" | "bounds"; sido?: string; sigungu?: string; subdistrict?: string; dong?: string; q?: string; lat?: number; lng?: number; radiusKm?: number; south?: number; west?: number; north?: number; east?: number; page: number; limit: number };
+export type ServiceShopSearchInput = { mode: "region" | "nearby" | "search" | "bounds"; categoryId?: number; sido?: string; sigungu?: string; subdistrict?: string; dong?: string; q?: string; lat?: number; lng?: number; radiusKm?: number; south?: number; west?: number; north?: number; east?: number; page: number; limit: number };
 type ShopRow = { service_shop_id: number; shop_name: string; address: string; road_address: string | null; latitude: number | null; longitude: number | null; phone: string | null; sido_name: string | null; sigungu_name: string | null; subdistrict_name: string | null; dong_name: string | null; services?: ServiceType[] | null; distance_km?: number | null };
 
 function mapShop(row: ShopRow): ServiceShop {
@@ -10,14 +10,23 @@ function mapShop(row: ShopRow): ServiceShop {
 
 export async function searchPublishedServiceShops(input: ServiceShopSearchInput): Promise<ServiceShopSearchResponse> {
   const supabase = createServerSupabaseClient();
-  const { data, error } = await supabase.rpc("service_shop_search_v1", { p_mode: input.mode, p_sido: input.sido ?? null, p_sigungu: input.sigungu ?? null, p_subdistrict: input.subdistrict ?? null, p_dong: input.dong ?? null, p_q: input.q ?? null, p_lat: input.lat ?? null, p_lng: input.lng ?? null, p_radius_km: input.radiusKm ?? null, p_south: input.south ?? null, p_west: input.west ?? null, p_north: input.north ?? null, p_east: input.east ?? null, p_page: input.page, p_limit: input.limit });
+  const rpcName = input.categoryId === undefined ? "service_shop_search_v1" : "service_shop_search_v2";
+  const rpcArgs = { p_mode: input.mode, p_sido: input.sido ?? null, p_sigungu: input.sigungu ?? null, p_subdistrict: input.subdistrict ?? null, p_dong: input.dong ?? null, p_q: input.q ?? null, p_lat: input.lat ?? null, p_lng: input.lng ?? null, p_radius_km: input.radiusKm ?? null, p_south: input.south ?? null, p_west: input.west ?? null, p_north: input.north ?? null, p_east: input.east ?? null, p_page: input.page, p_limit: input.limit };
+  const { data, error } = input.categoryId === undefined ? await supabase.rpc(rpcName, rpcArgs) : await supabase.rpc(rpcName, { ...rpcArgs, p_category_id: input.categoryId });
   if (error) {
+    if (input.categoryId !== undefined) throw error;
     if (input.mode === "nearby" && input.lat !== undefined && input.lng !== undefined) return searchNearbyWithoutRpc(supabase, input);
     return searchWithoutRpc(supabase, input);
   }
   const rows = (data ?? []) as Array<ShopRow & { total_count: number }>;
   const total = rows[0]?.total_count ?? 0;
   return { items: rows.map(mapShop), total, page: input.page, limit: input.limit, hasMore: input.page * input.limit < total };
+}
+
+export async function getServiceRegionCategoryOptions(parentCategoryId: number | null): Promise<ServiceRegionCategory[]> {
+  const { data, error } = await createServerSupabaseClient().rpc("get_service_region_category_options", { p_parent_category_id: parentCategoryId });
+  if (error) throw error;
+  return ((data ?? []) as Array<{ category_id: number; parent_category_id: number | null; depth: number; category_name: string; display_order: number; shop_count: number }>).map((row) => ({ categoryId: Number(row.category_id), parentCategoryId: row.parent_category_id === null ? null : Number(row.parent_category_id), depth: row.depth as 1 | 2 | 3, categoryName: row.category_name, displayOrder: row.display_order, shopCount: Number(row.shop_count) }));
 }
 
 async function searchWithoutRpc(supabase: ReturnType<typeof createServerSupabaseClient>, input: ServiceShopSearchInput): Promise<ServiceShopSearchResponse> {

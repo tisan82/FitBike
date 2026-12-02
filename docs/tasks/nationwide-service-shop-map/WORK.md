@@ -43,3 +43,12 @@
 - Acceptance status: `git diff --check`, targeted ESLint, `tsc --noEmit`, and 2 service-shop boundary tests PASS. Local `/shops` returns HTTP 200 with nationwide heading, visit-confirmation guidance and mobile list action.
 - Risk/blocker: Production build compiles and passes TypeScript but fails during unrelated `/battery-products/poweroad` prerender because its Supabase fetch fails. Native browser automation was unavailable, so 1440×900 and 390×844 pixel checks remain unverified. Migration SQL was statically reviewed but not executed by policy. Push/PR is blocked because HTTPS credentials for `tisan82` are unavailable and the active GitHub/SSH account `fitbike82` lacks write permission to `tisan82/FitBike`.
 - Next action: Preview QA with Naver client ID and applied review migration; verify deployed policy names before applying the new public policy.
+
+## V3 region category integration
+
+- Reused: Existing nationwide map, marker/list sync, desktop panel, mobile map/list and sheet, POST nearby, bounds search, pagination, and public visibility rules.
+- Added: Operational region-category popup, root/child totals, optional third-depth chips, five recent selections with deletion, and category-aware search. Nearby and bounds explicitly clear the selected category; text search retains it.
+- DB status: The deployed base migration `20261202020631_fitbike_service_region_category_v1.sql` is not present locally and was not reconstructed or reapplied. Review-only `20261202090000_service_shop_category_search.sql` adds the category filter to SQL and remains unapplied.
+- Safety: Category RPC failure does not fall back to unfiltered nationwide results. The new RPC is `SECURITY INVOKER`, validates active category IDs, preserves public eligibility, and revokes PUBLIC execution.
+- Validation: Target ESLint, `tsc --noEmit`, five boundary tests, and `git diff --check` pass. The Production build was not repeated because the unchanged V2 build already reached compile/type generation and failed only on the unrelated `/battery-products/poweroad` Supabase prerender fetch.
+- Remaining: Apply the reviewed category-search migration in an approved environment, then run Preview browser checks with the Naver client ID. Production data activation remains out of scope.
