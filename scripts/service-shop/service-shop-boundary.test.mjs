@@ -25,7 +25,7 @@ test("region picker uses deployed hierarchy and keeps five recent choices", asyn
   assert.match(picker, /parentCategoryId/);
   assert.match(picker, /fitbike\.recent-service-regions\.v1/);
   assert.match(picker, /slice\(0, 5\)/);
-  assert.match(explorer, /detailId \?\? nextRegion\.categoryId/);
+  assert.match(explorer, /categoryId: categoryId \?\? region\.categoryId/);
   assert.match(route, /getServiceRegionCategoryOptions/);
 });
 
@@ -42,8 +42,8 @@ test("all search modes fail closed when RPC fails", async () => {
 
 test("nearby and bounds clear the selected category", async () => {
   const explorer = await read("src/features/service-shop/components/ServiceShopExplorer.tsx");
-  assert.match(explorer, /const runNearby[\s\S]+setRegion\(NATIONWIDE\)[\s\S]+mode: "nearby"/);
-  assert.match(explorer, /const searchBounds[\s\S]+setRegion\(NATIONWIDE\)[\s\S]+mode: "bounds"/);
+  assert.match(explorer, /const runNearby[\s\S]+setRegion\(NATIONWIDE\)[\s\S]+mode: "NEARBY"/);
+  assert.match(explorer, /const searchBounds[\s\S]+setRegion\(NATIONWIDE\)[\s\S]+mode: "BOUNDS"/);
 });
 
 test("mobile explorer starts idle without search UI or an initial shop request", async () => {
@@ -61,4 +61,41 @@ test("requests are cancellable and region popup is portaled", async () => {
   assert.match(picker, /createPortal/);
   assert.match(picker, /document\.body\.style\.overflow = "hidden"/);
   assert.match(picker, /event\.key === "Escape"/);
+});
+
+test("confirmed search conditions drive retry and pagination", async () => {
+  const explorer = await read("src/features/service-shop/components/ServiceShopExplorer.tsx");
+  assert.match(explorer, /confirmedCondition\.current = condition; retryAttempt\.current = \{ condition, page: targetPage, append \}/);
+  assert.match(explorer, /const retry = \(\) => \{ const attempt = retryAttempt\.current/);
+  assert.match(explorer, /const loadMore = \(\) => \{ const condition = confirmedCondition\.current/);
+  assert.match(explorer, /setHasMore\(data\.hasMore\)/);
+  assert.doesNotMatch(explorer, /shops\.length < total/);
+  assert.match(explorer, /viewportBounds/);
+  assert.match(explorer, /mode: "BOUNDS", bounds: \{ \.\.\.viewportBounds \}/);
+});
+
+test("location callbacks expire and cannot override a newer action", async () => {
+  const explorer = await read("src/features/service-shop/components/ServiceShopExplorer.tsx");
+  assert.match(explorer, /LOCATION_MAX_AGE_MS = 5 \* 60 \* 1000/);
+  assert.match(explorer, /actionId !== locationActionId\.current/);
+  assert.match(explorer, /const invalidateLocation/);
+  assert.match(explorer, /maximumAge: LOCATION_MAX_AGE_MS/);
+});
+
+test("map caps markers and fits only a new result set", async () => {
+  const map = await read("src/features/service-shop/components/ServiceShopMap.tsx");
+  assert.match(map, /const visible = positioned\.slice\(0, 100\)/);
+  assert.match(map, /visible\[visible\.length - 1\] = selected/);
+  assert.doesNotMatch(map, /visible\.push\(selected\)/);
+  assert.match(map, /\[fitRevision\]/);
+  assert.match(map, /setTimeout\(\(\) => setSdkError\(true\), 10000\)/);
+  assert.match(map, /지도를 불러오는 중입니다/);
+});
+
+test("idle map movement exposes explicit bounds search", async () => {
+  const explorer = await read("src/features/service-shop/components/ServiceShopExplorer.tsx");
+  assert.match(explorer, /boundsDirty && <button/);
+  assert.doesNotMatch(explorer, /boundsDirty && mode !== "IDLE"/);
+  assert.match(explorer, /setDetailOptions\(\[\]\); setRegion\(next\)/);
+  assert.match(explorer, /grid grid-cols-2 gap-2/);
 });
