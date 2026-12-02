@@ -1,0 +1,47 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import test from "node:test";
+
+const read = (path) => readFile(new URL(`../../${path}`, import.meta.url), "utf8");
+
+test("public DTO excludes reviews and ratings", async () => {
+  const [types, service] = await Promise.all([read("src/features/service-shop/types/service-shop.types.ts"), read("src/services/service-shop.service.ts")]);
+  for (const field of ["externalRating", "externalReviewCount", "reviewSummary", "reviewKeywords", "businessHours"]) {
+    assert.equal(types.includes(field), false);
+    assert.equal(service.includes(field), false);
+  }
+});
+
+test("nearby coordinates use POST and public search preserves RLS", async () => {
+  const [route, migration] = await Promise.all([read("src/app/api/v1/service-shops/route.ts"), read("supabase/migrations/20261202052919_fitbike_service_shop_search_rpc_v1_v2_read_only.sql")]);
+  assert.match(route, /parsed\.data\.mode === "nearby"/);
+  assert.match(route, /export async function POST/);
+  assert.match(migration, /security invoker/i);
+  assert.match(migration, /is_active = true and s\.verification_status in \('VERIFIED', 'DISCOVERED'\)/i);
+});
+
+test("region picker uses deployed hierarchy and keeps five recent choices", async () => {
+  const [picker, explorer, route] = await Promise.all([read("src/features/service-shop/components/ServiceShopRegionPicker.tsx"), read("src/features/service-shop/components/ServiceShopExplorer.tsx"), read("src/app/api/v1/service-shops/regions/route.ts")]);
+  assert.match(picker, /parentCategoryId/);
+  assert.match(picker, /fitbike\.recent-service-regions\.v1/);
+  assert.match(picker, /slice\(0, 5\)/);
+  assert.match(explorer, /detailCategoryId \?\? region\.categoryId/);
+  assert.match(route, /getServiceRegionCategoryOptions/);
+});
+
+test("all search modes fail closed when RPC fails", async () => {
+  const [service, migration] = await Promise.all([read("src/services/service-shop.service.ts"), read("supabase/migrations/20261202052919_fitbike_service_shop_search_rpc_v1_v2_read_only.sql")]);
+  assert.match(service, /if \(error\) throw error/);
+  assert.doesNotMatch(service, /search(?:Nearby)?WithoutRpc|\.limit\(1000\)/);
+  assert.doesNotMatch(migration, /(?:create|drop) policy|alter table/i);
+  assert.match(migration, /security invoker/i);
+  assert.match(migration, /get_service_region_category_shop_ids/);
+  assert.match(migration, /SERVICE_REGION_CATEGORY_INVALID/);
+  assert.match(migration, /revoke all on function public\.service_shop_search_v2[\s\S]+from public/i);
+});
+
+test("nearby and bounds clear the selected category", async () => {
+  const explorer = await read("src/features/service-shop/components/ServiceShopExplorer.tsx");
+  assert.match(explorer, /const nearby[\s\S]+setRegion\(NATIONWIDE\)[\s\S]+mode: "nearby"/);
+  assert.match(explorer, /const searchBounds[\s\S]+setRegion\(NATIONWIDE\)[\s\S]+mode: "bounds"/);
+});

@@ -1,82 +1,35 @@
 import { createServerSupabaseClient } from "@/lib/supabase/server";
-import type { ServiceShop, ServiceType } from "@/features/service-shop/types/service-shop.types";
+import type { ServiceRegionCategory, ServiceShop, ServiceShopRegions, ServiceShopSearchResponse, ServiceType } from "@/features/service-shop/types/service-shop.types";
 
-type ShopRow = {
-  service_shop_id: number;
-  shop_name: string;
-  address: string;
-  road_address: string | null;
-  latitude: number | null;
-  longitude: number | null;
-  phone: string | null;
-  business_hours: Record<string, string> | null;
-  description: string | null;
-  naver_place_url: string | null;
-  website_url: string | null;
-  external_rating: number | null;
-  external_review_count: number | null;
-  review_summary: string | null;
-  review_keywords: string[] | null;
-  review_source_count: number | null;
-  review_checked_at: string | null;
-  sido_name: string | null;
-  sigungu_name: string | null;
-  subdistrict_name: string | null;
-  dong_name: string | null;
-};
+export type ServiceShopSearchInput = { mode: "region" | "nearby" | "search" | "bounds"; categoryId?: number; sido?: string; sigungu?: string; subdistrict?: string; dong?: string; q?: string; lat?: number; lng?: number; radiusKm?: number; south?: number; west?: number; north?: number; east?: number; page: number; limit: number };
+type ShopRow = { service_shop_id: number; shop_name: string; address: string; road_address: string | null; latitude: number | null; longitude: number | null; phone: string | null; sido_name: string | null; sigungu_name: string | null; subdistrict_name: string | null; dong_name: string | null; services?: ServiceType[] | null; distance_km?: number | null };
 
-type ServiceRow = {
-  service_shop_id: number;
-  service_type: ServiceType;
-};
+function mapShop(row: ShopRow): ServiceShop {
+  return { serviceShopId: row.service_shop_id, shopName: row.shop_name, address: row.address, roadAddress: row.road_address, latitude: row.latitude, longitude: row.longitude, phone: row.phone, sidoName: row.sido_name, sigunguName: row.sigungu_name, subdistrictName: row.subdistrict_name, dongName: row.dong_name, services: row.services ?? [], distanceKm: row.distance_km ?? null };
+}
 
-export async function getPublishedServiceShops(): Promise<ServiceShop[]> {
+export async function searchPublishedServiceShops(input: ServiceShopSearchInput): Promise<ServiceShopSearchResponse> {
   const supabase = createServerSupabaseClient();
-  const [{ data: shops, error: shopError }, { data: services, error: serviceError }] = await Promise.all([
-    supabase
-      .from("20_service_shop")
-      .select("service_shop_id,shop_name,address,road_address,latitude,longitude,phone,business_hours,description,naver_place_url,website_url,external_rating,external_review_count,review_summary,review_keywords,review_source_count,review_checked_at,sido_name,sigungu_name,subdistrict_name,dong_name")
-      .eq("is_active", true)
-      .eq("verification_status", "VERIFIED")
-      .order("shop_name"),
-    supabase
-      .from("21_service_shop_service")
-      .select("service_shop_id,service_type")
-      .eq("verification_status", "VERIFIED"),
-  ]);
+  const rpcName = input.categoryId === undefined ? "service_shop_search_v1" : "service_shop_search_v2";
+  const rpcArgs = { p_mode: input.mode, p_sido: input.sido ?? null, p_sigungu: input.sigungu ?? null, p_subdistrict: input.subdistrict ?? null, p_dong: input.dong ?? null, p_q: input.q ?? null, p_lat: input.lat ?? null, p_lng: input.lng ?? null, p_radius_km: input.radiusKm ?? null, p_south: input.south ?? null, p_west: input.west ?? null, p_north: input.north ?? null, p_east: input.east ?? null, p_page: input.page, p_limit: input.limit };
+  const { data, error } = input.categoryId === undefined ? await supabase.rpc(rpcName, rpcArgs) : await supabase.rpc(rpcName, { ...rpcArgs, p_category_id: input.categoryId });
+  if (error) throw error;
+  const rows = (data ?? []) as Array<ShopRow & { total_count: number }>;
+  const total = rows[0]?.total_count ?? 0;
+  return { items: rows.map(mapShop), total, page: input.page, limit: input.limit, hasMore: input.page * input.limit < total };
+}
 
-  if (shopError) throw shopError;
-  if (serviceError) throw serviceError;
+export async function getServiceRegionCategoryOptions(parentCategoryId: number | null): Promise<ServiceRegionCategory[]> {
+  const { data, error } = await createServerSupabaseClient().rpc("get_service_region_category_options", { p_parent_category_id: parentCategoryId });
+  if (error) throw error;
+  return ((data ?? []) as Array<{ category_id: number; parent_category_id: number | null; depth: number; category_name: string; display_order: number; shop_count: number }>).map((row) => ({ categoryId: Number(row.category_id), parentCategoryId: row.parent_category_id === null ? null : Number(row.parent_category_id), depth: row.depth as 1 | 2 | 3, categoryName: row.category_name, displayOrder: row.display_order, shopCount: Number(row.shop_count) }));
+}
 
-  const serviceMap = new Map<number, ServiceType[]>();
-  for (const row of (services ?? []) as ServiceRow[]) {
-    const current = serviceMap.get(row.service_shop_id) ?? [];
-    current.push(row.service_type);
-    serviceMap.set(row.service_shop_id, current);
-  }
-
-  return ((shops ?? []) as ShopRow[]).map((row) => ({
-    serviceShopId: row.service_shop_id,
-    shopName: row.shop_name,
-    address: row.address,
-    roadAddress: row.road_address,
-    latitude: row.latitude,
-    longitude: row.longitude,
-    phone: row.phone,
-    businessHours: row.business_hours,
-    description: row.description,
-    naverPlaceUrl: row.naver_place_url,
-    websiteUrl: row.website_url,
-    externalRating: row.external_rating === null ? null : Number(row.external_rating),
-    externalReviewCount: row.external_review_count ?? 0,
-    reviewSummary: row.review_summary,
-    reviewKeywords: row.review_keywords ?? [],
-    reviewSourceCount: row.review_source_count ?? 0,
-    reviewCheckedAt: row.review_checked_at,
-    sidoName: row.sido_name,
-    sigunguName: row.sigungu_name,
-    subdistrictName: row.subdistrict_name,
-    dongName: row.dong_name,
-    services: serviceMap.get(row.service_shop_id) ?? [],
-  }));
+export async function getPublishedServiceShopRegions(input: Omit<ServiceShopSearchInput, "mode" | "page" | "limit">): Promise<ServiceShopRegions> {
+  const supabase = createServerSupabaseClient();
+  const { data, error } = await supabase.rpc("service_shop_regions_v1", { p_sido: input.sido ?? null, p_sigungu: input.sigungu ?? null, p_subdistrict: input.subdistrict ?? null });
+  if (error) throw error;
+  const result: ServiceShopRegions = { sido: [], sigungu: [], subdistrict: [], dong: [] };
+  for (const row of (data ?? []) as Array<{ level: keyof ServiceShopRegions; name: string }>) result[row.level].push(row.name);
+  return result;
 }

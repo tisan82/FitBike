@@ -297,3 +297,12 @@ Worker identity comes from authenticated MCP user, not submitted tool arguments.
 `complete_content_authoring`은 기존 V1 package envelope 및 V5 Brief의 명시적 schema를 노출하고 DB 호출 전에 동일 schema로 검증한다. 입력 오류는 `AUTHORING_PACKAGE_INVALID`, `field`, `reason`, `stage=REQUEST_VALIDATION`, `mutationOutcome=NOT_ATTEMPTED`를 반환한다. Writer의 기존 본문/SEO 확장 필드는 보존하지만 `writer.authoringContext`는 서버 관리 필드다. DB의 Authoring 업무 오류 코드는 일반 서버 오류로 치환하지 않는다. 네트워크 등 결과 미확정 오류는 상태 조회 후 재개한다. 입력 원문·URL·본문을 오류 진단에 복사하지 않는다.
 
 `get_authoring_execution_status(requestId?,pipelineId?)`는 최소 하나의 식별자를 받아 현재 인증 작업자에게 결합된 AUTHORING_V1 Run만 조회한다. 반환 필드는 `activeExecution`, `pipelineRunId`, `runStatus`, Pipeline `stage`, 원래 `requestId`/`targetPipelineId`, `packageExecution`, `contentSaved`, `nextAction`이다. 읽기 전용이며 새 Claim·상태 변경·자동 만료를 수행하지 않는다. 이미지용 `get_visual_claim_result`의 NOT_FOUND는 Authoring 종료 증거가 아니다. RUNNING은 동일 Run으로 복구하고 저장 완료 PASS는 Source 공급으로 이어간다.
+# Service shop explorer API
+
+`GET /api/v1/service-shops` supports `region`, `search`, and `bounds` modes. It returns only the public shop projection (`items`, `total`, `page`, `limit`, `hasMore`); review, rating, and unverified service fields are never returned. Default limit is 20 and the maximum is 50. The optional positive `categoryId` filters through the operational region-category mapping and fails closed when the category search RPC is unavailable.
+
+`GET /api/v1/service-shops/regions` returns active operational region categories from `get_service_region_category_options`. Without a parameter it returns root categories; `parentCategoryId={positive integer}` returns direct children. The customer UI uses these curated categories rather than inferring administrative levels from partially normalized address columns.
+
+`nearby` is accepted only through `POST /api/v1/service-shops` with a JSON request body. Coordinates must not be appended to a URL, persisted, or emitted to analytics/logging; the response uses `Cache-Control: no-store`.
+
+All search modes require the deployed V1/V2 RPCs. On RPC failure return HTTP 503 instead of silently returning a truncated direct-table fallback. V1 delegates to V2. Public visibility remains governed by deployed RLS.

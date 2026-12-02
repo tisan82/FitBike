@@ -92,3 +92,10 @@ Schema 변경은 사용자 승인 없이 수행하지 않는다. Production quer
 -   `NULL`: 위치 정보 없음
 
 `UNKNOWN`은 Product DB 저장값이 아니며 Review workflow에서만 사용한다.
+# Nationwide service-shop visibility
+
+The lookup RPC eligibility predicate is `20_service_shop.is_active = true` and `verification_status IN ('VERIFIED','DISCOVERED')`; deployed table RLS currently restricts public visibility to active VERIFIED rows. Expanding public visibility requires a separate approved policy and activation change. DISCOVERED remains a source/verification state, not a claim that a shop is verified. Public lookup functions are `SECURITY INVOKER`, so table RLS remains effective; inactive and HOLD rows are excluded.
+
+Customer-facing region navigation uses `service_region_category` and `service_region_category_mapping` through their public `SECURITY INVOKER` RPCs. It must not infer 시·군·구·동 choices directly from legacy address columns. Category-filtered shop search keeps the same public eligibility predicate and uses `get_service_region_category_shop_ids`; invalid or inactive category IDs fail closed.
+
+The deployed read-only RPC migration is `20261202052919_fitbike_service_shop_search_rpc_v1_v2_read_only.sql`. V1 delegates to V2; the legacy region RPC remains available. Do not replay superseded review SQL or modify RLS as part of a lookup-only deployment.
