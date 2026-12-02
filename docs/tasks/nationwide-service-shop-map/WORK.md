@@ -58,3 +58,12 @@
 - Supersedes earlier migration/authentication/fallback blockers above. PR #101 includes the original deployed category migration; authentication and initial Preview checks succeeded at 6778e0b.
 - Production applied `20261202052919_fitbike_service_shop_search_rpc_v1_v2_read_only` (MD5 ba6542c81ac4630f047c2de13b1581a8). V1 delegates to V2. The two unapplied review drafts are superseded and removed from the migration directory. No RLS or shop/service rows changed: 7,266 total, 19 public, 7,247 inactive, 23 services.
 - Anon verification: 362 category counts match, V1/V2 nationwide 19, nearby 10 km 14, pagination overlap 0, invalid requests rejected. All lookup RPC errors now fail closed rather than falling back to a capped 1,000-row sample. Browser/Preview and nationwide activation remain separate gates. The exact applied migration contains historical snapshot assertions; do not rerun it against a changed data set.
+
+## Mobile UI and lookup stabilization V1.1
+
+- Initial state is `IDLE`: no automatic shop API request, markers, result count, or location prompt.
+- Mobile uses a 240–280px map followed by controls and one document-flow result list; the Bottom Sheet, map/list switch, fixed mobile controls, and duplicate DOM IDs were removed. Desktop panel behavior remains.
+- Shop lookup has explicit REGION/NEARBY/BOUNDS modes, request cancellation, latest-response protection, page reset, duplicate-ID prevention, and guarded load-more behavior. Nearby reuses an in-memory coordinate only and continues using POST.
+- Region options and third-depth requests are cancellable. The region selector uses a body Portal with scroll lock, Escape/cancel/close, focus restoration, loading/error states, and recent selections inside the dialog.
+- Search UI and `/shops` search-focused metadata were removed without changing the existing backend search contract, RPCs, RLS, or Production data.
+- Validation: changed-file ESLint, `tsc --noEmit`, seven service-shop boundary tests, `git diff --check`, and one Production build pass. Browser access host was unavailable, so 360/390/430px visual verification remains pending Preview.

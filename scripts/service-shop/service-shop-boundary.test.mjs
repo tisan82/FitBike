@@ -25,7 +25,7 @@ test("region picker uses deployed hierarchy and keeps five recent choices", asyn
   assert.match(picker, /parentCategoryId/);
   assert.match(picker, /fitbike\.recent-service-regions\.v1/);
   assert.match(picker, /slice\(0, 5\)/);
-  assert.match(explorer, /detailCategoryId \?\? region\.categoryId/);
+  assert.match(explorer, /detailId \?\? nextRegion\.categoryId/);
   assert.match(route, /getServiceRegionCategoryOptions/);
 });
 
@@ -42,6 +42,23 @@ test("all search modes fail closed when RPC fails", async () => {
 
 test("nearby and bounds clear the selected category", async () => {
   const explorer = await read("src/features/service-shop/components/ServiceShopExplorer.tsx");
-  assert.match(explorer, /const nearby[\s\S]+setRegion\(NATIONWIDE\)[\s\S]+mode: "nearby"/);
+  assert.match(explorer, /const runNearby[\s\S]+setRegion\(NATIONWIDE\)[\s\S]+mode: "nearby"/);
   assert.match(explorer, /const searchBounds[\s\S]+setRegion\(NATIONWIDE\)[\s\S]+mode: "bounds"/);
+});
+
+test("mobile explorer starts idle without search UI or an initial shop request", async () => {
+  const explorer = await read("src/features/service-shop/components/ServiceShopExplorer.tsx");
+  assert.match(explorer, /useState<SearchMode>\("IDLE"\)/);
+  assert.match(explorer, /h-\[clamp\(240px,32dvh,280px\)\]/);
+  assert.doesNotMatch(explorer, /<form|queryInput|Bottom Sheet|mobileView|position: fixed/);
+  assert.doesNotMatch(explorer, /useEffect\(\(\) => \{ queueMicrotask\(\(\) => void load/);
+});
+
+test("requests are cancellable and region popup is portaled", async () => {
+  const [explorer, picker] = await Promise.all([read("src/features/service-shop/components/ServiceShopExplorer.tsx"), read("src/features/service-shop/components/ServiceShopRegionPicker.tsx")]);
+  assert.match(explorer, /new AbortController\(\)/);
+  assert.match(explorer, /requestController\.current\?\.abort\(\)/);
+  assert.match(picker, /createPortal/);
+  assert.match(picker, /document\.body\.style\.overflow = "hidden"/);
+  assert.match(picker, /event\.key === "Escape"/);
 });

@@ -144,3 +144,9 @@ SKU 선택은 모바일 horizontal swipe card와 명확한 selected state를 사
 ## Battery Product Directory
 
 `/battery-products/poweroad`는 활성 POWEROAD 배터리 상품을 `spec_code` 오름차순으로 보여주는 공개 탐색 page다. 모바일은 2열, 넓은 화면은 3~4열 card grid를 사용하며 각 card는 실제 상품 이미지, 규격 코드와 저장된 전압·용량·CCA·크기·가격만 제공한다. 각 card는 Battery Product Detail로 연결하고, 상단에서는 Bike Selector의 배터리 확인 흐름으로 이동할 수 있어야 한다. 추천, 인기순, 임의 호환 추정은 제공하지 않는다.
+
+## Service Shop Explorer
+
+`/shops`는 최초 진입 시 전국 기본 지도와 탐색 안내만 표시하며 정비소 조회, 마커 생성, 위치 권한 요청을 자동 실행하지 않는다. 조회는 고객이 전국 전체·지역·생활권을 확정하거나 내 주변·현 지도 재검색을 명시적으로 선택할 때만 시작한다. 상호명·주소 검색 UI는 안정화 완료 전 노출하지 않는다.
+
+모바일은 240~280 CSS px의 지도 다음에 지역 선택, 내 주변, 상세 지역, 결과 목록을 일반 문서 흐름으로 배치한다. Bottom Sheet, 지도·목록 전환, 고정 하단 Action Bar, 중첩 목록 스크롤을 사용하지 않는다. PC는 좌측 목록과 우측 지도 및 패널 접기를 유지한다. 지역 선택은 Portal 기반 전체 화면(PC 중앙 Dialog)이며 배경 스크롤 차단, Escape·취소·닫기, 포커스 복원을 지원한다.

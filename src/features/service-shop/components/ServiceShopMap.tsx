@@ -33,10 +33,16 @@ export function ServiceShopMap({ shops, clientId, selectedShopId, onSelect, onBo
   useEffect(() => {
     const naver = getNaver(); if (!naver || !map.current) return;
     for (const marker of markers.current.values()) marker.setMap(null); markers.current.clear(); listeners.current.splice(1).forEach((listener) => listener.remove());
-    shops.filter((shop) => shop.latitude !== null && shop.longitude !== null).slice(0, 100).forEach((shop) => { const marker = new naver.maps.Marker({ map: map.current!, position: new naver.maps.LatLng(shop.latitude!, shop.longitude!), title: shop.shopName }); listeners.current.push(naver.maps.Event.addListener(marker, "click", () => { onSelectRef.current(shop.serviceShopId); document.getElementById(`shop-${shop.serviceShopId}`)?.scrollIntoView({ block: "nearest" }); })); markers.current.set(shop.serviceShopId, marker); });
-  }, [shops, sdkReady]);
+    const positioned = shops.filter((shop) => shop.latitude !== null && shop.longitude !== null);
+    const visible = positioned.slice(0, 100);
+    const selected = positioned.find((shop) => shop.serviceShopId === selectedShopId);
+    if (selected && !visible.some((shop) => shop.serviceShopId === selected.serviceShopId)) visible.push(selected);
+    visible.forEach((shop) => { const marker = new naver.maps.Marker({ map: map.current!, position: new naver.maps.LatLng(shop.latitude!, shop.longitude!), title: shop.shopName }); listeners.current.push(naver.maps.Event.addListener(marker, "click", () => { onSelectRef.current(shop.serviceShopId); document.querySelector<HTMLElement>(`[id$="-shop-${shop.serviceShopId}"]`)?.scrollIntoView({ block: "nearest" }); })); markers.current.set(shop.serviceShopId, marker); });
+  }, [shops, sdkReady, selectedShopId]);
   useEffect(() => { const naver = getNaver(), selected = shops.find((shop) => shop.serviceShopId === selectedShopId); if (!naver || !map.current || selected?.latitude == null || selected.longitude == null) return; ignoreIdle.current = true; map.current.setCenter(new naver.maps.LatLng(selected.latitude, selected.longitude)); map.current.setZoom(14); }, [selectedShopId, shops]);
+  useEffect(() => { const naver = getNaver(), positioned = shops.filter((shop) => shop.latitude !== null && shop.longitude !== null); if (!naver || !map.current || selectedShopId !== null || positioned.length === 0) return; const latitude = positioned.reduce((sum, shop) => sum + shop.latitude!, 0) / positioned.length, longitude = positioned.reduce((sum, shop) => sum + shop.longitude!, 0) / positioned.length; ignoreIdle.current = true; map.current.setCenter(new naver.maps.LatLng(latitude, longitude)); map.current.setZoom(positioned.length === 1 ? 14 : 11); }, [selectedShopId, shops]);
   useEffect(() => { const naver = getNaver(); if (!naver || !map.current) return; const timer = window.setTimeout(() => naver.maps.Event.trigger(map.current!, "resize"), 0); return () => window.clearTimeout(timer); }, [resizeKey]);
+  useEffect(() => { const naver = getNaver(); if (!naver || !node.current || !map.current || typeof ResizeObserver === "undefined") return; const observer = new ResizeObserver(() => naver.maps.Event.trigger(map.current!, "resize")); observer.observe(node.current); return () => observer.disconnect(); }, [sdkReady]);
   useEffect(() => () => { listeners.current.forEach((listener) => listener.remove()); for (const marker of markers.current.values()) marker.setMap(null); }, []);
   if (!clientId || sdkError) return <div className="flex h-full items-center justify-center bg-surface-secondary p-6 text-center text-sm text-foreground-secondary" role="status">지도를 불러올 수 없습니다. 목록 검색은 계속 사용할 수 있습니다.</div>;
   return <div aria-label="정비소 지도" className="h-full w-full bg-surface-secondary" ref={node} />;
