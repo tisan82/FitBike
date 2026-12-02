@@ -299,8 +299,10 @@ Worker identity comes from authenticated MCP user, not submitted tool arguments.
 `get_authoring_execution_status(requestId?,pipelineId?)`는 최소 하나의 식별자를 받아 현재 인증 작업자에게 결합된 AUTHORING_V1 Run만 조회한다. 반환 필드는 `activeExecution`, `pipelineRunId`, `runStatus`, Pipeline `stage`, 원래 `requestId`/`targetPipelineId`, `packageExecution`, `contentSaved`, `nextAction`이다. 읽기 전용이며 새 Claim·상태 변경·자동 만료를 수행하지 않는다. 이미지용 `get_visual_claim_result`의 NOT_FOUND는 Authoring 종료 증거가 아니다. RUNNING은 동일 Run으로 복구하고 저장 완료 PASS는 Source 공급으로 이어간다.
 # Service shop explorer API
 
-`GET /api/v1/service-shops` supports `region`, `nearby`, `search`, and `bounds` modes. It returns only the public shop projection (`items`, `total`, `page`, `limit`, `hasMore`); review, rating, and unverified service fields are never returned. Default limit is 20 and the maximum is 50. The optional positive `categoryId` filters through the operational region-category mapping and fails closed when the category search RPC is unavailable.
+`GET /api/v1/service-shops` supports `region`, `search`, and `bounds` modes. It returns only the public shop projection (`items`, `total`, `page`, `limit`, `hasMore`); review, rating, and unverified service fields are never returned. Default limit is 20 and the maximum is 50. The optional positive `categoryId` filters through the operational region-category mapping and fails closed when the category search RPC is unavailable.
 
 `GET /api/v1/service-shops/regions` returns active operational region categories from `get_service_region_category_options`. Without a parameter it returns root categories; `parentCategoryId={positive integer}` returns direct children. The customer UI uses these curated categories rather than inferring administrative levels from partially normalized address columns.
 
 `nearby` is accepted only through `POST /api/v1/service-shops` with a JSON request body. Coordinates must not be appended to a URL, persisted, or emitted to analytics/logging; the response uses `Cache-Control: no-store`.
+
+All search modes require the deployed V1/V2 RPCs. On RPC failure return HTTP 503 instead of silently returning a truncated direct-table fallback. V1 delegates to V2. Public visibility remains governed by deployed RLS.

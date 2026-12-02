@@ -13,11 +13,11 @@ test("public DTO excludes reviews and ratings", async () => {
 });
 
 test("nearby coordinates use POST and public search preserves RLS", async () => {
-  const [route, migration] = await Promise.all([read("src/app/api/v1/service-shops/route.ts"), read("supabase/migrations/20261201090000_nationwide_service_shop_map.sql")]);
+  const [route, migration] = await Promise.all([read("src/app/api/v1/service-shops/route.ts"), read("supabase/migrations/20261202052919_fitbike_service_shop_search_rpc_v1_v2_read_only.sql")]);
   assert.match(route, /parsed\.data\.mode === "nearby"/);
   assert.match(route, /export async function POST/);
   assert.match(migration, /security invoker/i);
-  assert.match(migration, /is_active = true and verification_status in \('VERIFIED', 'DISCOVERED'\)/i);
+  assert.match(migration, /is_active = true and s\.verification_status in \('VERIFIED', 'DISCOVERED'\)/i);
 });
 
 test("region picker uses deployed hierarchy and keeps five recent choices", async () => {
@@ -29,10 +29,11 @@ test("region picker uses deployed hierarchy and keeps five recent choices", asyn
   assert.match(route, /getServiceRegionCategoryOptions/);
 });
 
-test("nearby fallback and category search are safe", async () => {
-  const [service, migration] = await Promise.all([read("src/services/service-shop.service.ts"), read("supabase/migrations/20261202090000_service_shop_category_search.sql")]);
-  assert.match(service, /searchNearbyWithoutRpc/);
-  assert.match(service, /if \(input\.categoryId !== undefined\) throw error/);
+test("all search modes fail closed when RPC fails", async () => {
+  const [service, migration] = await Promise.all([read("src/services/service-shop.service.ts"), read("supabase/migrations/20261202052919_fitbike_service_shop_search_rpc_v1_v2_read_only.sql")]);
+  assert.match(service, /if \(error\) throw error/);
+  assert.doesNotMatch(service, /search(?:Nearby)?WithoutRpc|\.limit\(1000\)/);
+  assert.doesNotMatch(migration, /(?:create|drop) policy|alter table/i);
   assert.match(migration, /security invoker/i);
   assert.match(migration, /get_service_region_category_shop_ids/);
   assert.match(migration, /SERVICE_REGION_CATEGORY_INVALID/);

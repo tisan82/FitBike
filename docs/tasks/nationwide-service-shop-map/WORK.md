@@ -52,3 +52,9 @@
 - Safety: Category RPC failure does not fall back to unfiltered nationwide results. The new RPC is `SECURITY INVOKER`, validates active category IDs, preserves public eligibility, and revokes PUBLIC execution.
 - Validation: Target ESLint, `tsc --noEmit`, five boundary tests, and `git diff --check` pass. The Production build was not repeated because the unchanged V2 build already reached compile/type generation and failed only on the unrelated `/battery-products/poweroad` Supabase prerender fetch.
 - Remaining: Apply the reviewed category-search migration in an approved environment, then run Preview browser checks with the Naver client ID. Production data activation remains out of scope.
+
+## Production RPC reconciliation (2026-12-02)
+
+- Supersedes earlier migration/authentication/fallback blockers above. PR #101 includes the original deployed category migration; authentication and initial Preview checks succeeded at 6778e0b.
+- Production applied `20261202052919_fitbike_service_shop_search_rpc_v1_v2_read_only` (MD5 ba6542c81ac4630f047c2de13b1581a8). V1 delegates to V2. The two unapplied review drafts are superseded and removed from the migration directory. No RLS or shop/service rows changed: 7,266 total, 19 public, 7,247 inactive, 23 services.
+- Anon verification: 362 category counts match, V1/V2 nationwide 19, nearby 10 km 14, pagination overlap 0, invalid requests rejected. All lookup RPC errors now fail closed rather than falling back to a capped 1,000-row sample. Browser/Preview and nationwide activation remain separate gates. The exact applied migration contains historical snapshot assertions; do not rerun it against a changed data set.
