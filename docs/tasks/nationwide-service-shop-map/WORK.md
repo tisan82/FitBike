@@ -1,0 +1,45 @@
+# Nationwide Service Shop Map V2
+
+## PM
+
+- Decision or change: Build the nationwide `/shops` explorer and additive `/api/v1/service-shops` contracts without activating Production data.
+- Evidence or owning file: User V2 request; `docs/01_product/SERVICE.md`; `docs/02_framework/{API,SCREEN,SEO_GEO,DATABASE}.md`.
+- Files/data affected: Service-shop UI, public API/service/repository, review-only migration SQL, owning documentation.
+- Acceptance status: Public eligibility is `is_active = true` and status `VERIFIED` or `DISCOVERED`; current inactive discovered rows remain unpublished.
+- Risk/blocker: Nationwide Production coverage remains unavailable until separately reviewed rows are activated after SQL/PR review.
+- Next action: Implement and verify with fixtures/local boundaries only.
+
+## DESIGN
+
+- Decision or change: Desktop uses a collapsible 360–400px independent panel plus map; mobile uses map/list modes and a three-state bottom sheet.
+- Evidence or owning file: User V2 sections 5–7 and `docs/02_framework/SCREEN.md`.
+- Files/data affected: `/shops` feature components and metadata/copy.
+- Acceptance status: Shared state, 44px controls, safe-area/dynamic viewport, map failure and location denial fallbacks required.
+- Risk/blocker: Naver SDK behavior needs browser verification with configured client ID.
+- Next action: Keep map/list accessible without inferred routes, reviews, ratings, or unverified services.
+
+## DEV
+
+- Decision or change: Replaced full client payload with paged `/api/v1/service-shops` and `/regions`; completed Naver map reuse/resize, bounds re-search, POST nearby, hierarchical regions, desktop panel, mobile map/list and three-height sheet. Public DTO excludes ratings/reviews and only includes VERIFIED service mappings.
+- Evidence or owning file: `src/services/service-shop.service.ts`; `supabase/migrations/20261201090000_nationwide_service_shop_map.sql`.
+- Files/data affected: `/shops`, service-shop feature/API/service, review-only migration and framework documentation.
+- Acceptance status: Target ESLint, TypeScript, boundary tests and diff check pass; migration is intentionally not applied to Production.
+- Risk/blocker: The live database must review/apply the migration before the new RPC endpoints can return nationwide data. Naver map SDK rendering remains a browser/configuration validation item.
+- Next action: Apply the reviewed migration in an isolated environment, then run live API and Naver-map browser checks before merge.
+
+### Region and nearby follow-up
+
+- Decision or change: Customer region controls stop at `시·도 → 시·군·구`; stored lower-level columns remain available internally but are not exposed until nationwide normalization is verified. Nearby POST falls back to RLS-protected public rows with server-side bounding-box and Haversine filtering when the new RPC is not installed.
+- Evidence or owning file: Read-only Production check returned 19 public rows, 1 `sido_name`, 12 `sigungu_name`, 0 `subdistrict_name`, and 15 `dong_name`; inactive nationwide rows were not queried. Local migration-free API check returned 14 shops within 10km of central Seoul, all with `distanceKm`.
+- Files/data affected: `ServiceShopExplorer.tsx`, `service-shop.service.ts`, service-shop boundary tests.
+- Acceptance status: Target ESLint, TypeScript, 4 boundary tests, diff check, regions API, and nearby POST PASS.
+- Risk/blocker: The fallback reads at most 1,000 bounding-box candidates; the reviewed RPC remains required before nationwide activation.
+
+## QA
+
+- Decision or change: Reviewed request validation, privacy transport, RLS/RPC permissions, public projection, responsive states and runtime fallback.
+- Evidence or owning file: User V2 section 15.
+- Files/data affected: Targeted API/UI tests, lint, type/build, desktop/mobile browser checks.
+- Acceptance status: `git diff --check`, targeted ESLint, `tsc --noEmit`, and 2 service-shop boundary tests PASS. Local `/shops` returns HTTP 200 with nationwide heading, visit-confirmation guidance and mobile list action.
+- Risk/blocker: Production build compiles and passes TypeScript but fails during unrelated `/battery-products/poweroad` prerender because its Supabase fetch fails. Native browser automation was unavailable, so 1440×900 and 390×844 pixel checks remain unverified. Migration SQL was statically reviewed but not executed by policy. Push/PR is blocked because HTTPS credentials for `tisan82` are unavailable and the active GitHub/SSH account `fitbike82` lacks write permission to `tisan82/FitBike`.
+- Next action: Preview QA with Naver client ID and applied review migration; verify deployed policy names before applying the new public policy.

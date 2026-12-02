@@ -92,3 +92,6 @@ Schema 변경은 사용자 승인 없이 수행하지 않는다. Production quer
 -   `NULL`: 위치 정보 없음
 
 `UNKNOWN`은 Product DB 저장값이 아니며 Review workflow에서만 사용한다.
+# Nationwide service-shop visibility
+
+Public service-shop eligibility is `20_service_shop.is_active = true` and `verification_status IN ('VERIFIED','DISCOVERED')`. DISCOVERED remains a source/verification state, not a claim that a shop is verified. Public lookup functions are `SECURITY INVOKER`, so table RLS remains effective; inactive and HOLD rows are excluded.

@@ -57,3 +57,6 @@ Robots, sitemap, canonical과 semantic HTML을 일관되게 제공한다. AI 전
 ## Validation and Future Page Rule
 
 공개 페이지 변경 시 metadata, canonical, robots, sitemap 포함 여부, HTTP status, heading, alt, JSON-LD syntax와 visible content 일치를 확인한다. 모든 신규 Customer-facing 공개 페이지는 구현 전에 이 문서를 확인하고 index 여부를 명시한다.
+# Service-shop explorer
+
+`/shops` is an indexable nationwide directory with self-canonical `/shops`. Query-driven search and map viewport results are API-only and are not separate indexable pages. Visible copy must not state that a shop is currently open or that an unverified service is available.
