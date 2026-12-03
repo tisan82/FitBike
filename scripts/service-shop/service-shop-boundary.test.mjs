@@ -88,15 +88,26 @@ test("location callbacks expire and cannot override a newer action", async () =>
 
 test("map caps markers and fits only a new result set", async () => {
   const map = await read("src/features/service-shop/components/ServiceShopMap.tsx");
-  assert.match(map, /const visible = positioned\.slice\(0, 100\)/);
+  assert.match(map, /visible = positioned\.slice\(0, 100\)/);
   assert.match(map, /visible\[visible\.length - 1\] = selected/);
   assert.doesNotMatch(map, /visible\.push\(selected\)/);
-  assert.match(map, /\[fitRevision\]/);
-  assert.match(map, /setTimeout\(\(\) => setSdkError\(true\), 10000\)/);
+  assert.match(map, /focusRevision/);
+  assert.match(map, /NAVER_MAP_SDK_TIMEOUT/);
   assert.match(map, /지도를 불러오는 중입니다/);
   assert.match(map, /markers\.current\.has/);
-  assert.match(map, /entry\.listener\.remove/);
+  assert.match(map, /Event\.removeListener\(entry\.listener\)/);
+  assert.doesNotMatch(map, /entry\.listener\.remove/);
   assert.match(map, /entry\.contentRect\.width === lastSize\.current\.width/);
+});
+
+test("map lifecycle uses official cleanup and restores mode-specific focus", async () => {
+  const map = await read("src/features/service-shop/components/ServiceShopMap.tsx");
+  assert.match(map, /map\.current\.destroy\(\)/);
+  assert.match(map, /instance\.fitBounds/);
+  assert.match(map, /focus\.mode === "NEARBY"/);
+  assert.match(map, /focus\.mode === "BOUNDS"/);
+  assert.match(map, /setRetryRevision/);
+  assert.match(map, /reportMapError\("map-init"/);
 });
 
 test("pagination deduplicates requests and clipboard failures are handled", async () => {
@@ -105,6 +116,14 @@ test("pagination deduplicates requests and clipboard failures are handled", asyn
   assert.match(explorer, /data\.items\.filter/);
   assert.match(explorer, /await navigator\.clipboard\.writeText/);
   assert.match(explorer, /catch \{ setCopyState\("error"\); \}/);
+});
+
+test("shop cards expose compact independent phone, copy and map actions", async () => {
+  const explorer = await read("src/features/service-shop/components/ServiceShopExplorer.tsx");
+  assert.match(explorer, /href=\{`tel:\$\{shop\.phone\}`\}/);
+  assert.match(explorer, /연락처 복사/);
+  assert.match(explorer, /네이버 지도에서 보기/);
+  assert.doesNotMatch(explorer, /직선거리|>전화<|>연락처 복사<|네이버 지도에서 보기<\/a>/);
 });
 
 test("idle map movement exposes explicit bounds search", async () => {

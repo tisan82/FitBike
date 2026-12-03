@@ -74,3 +74,11 @@
 - Map markers are diffed by `serviceShopId`; unchanged markers and listeners survive pagination and selection changes. The 100-marker cap, current viewport on load-more, SDK fallback, and explicit bounds search remain intact. ResizeObserver work is size-gated and animation-frame limited.
 - Duplicate in-flight pagination is blocked, result IDs remain deduplicated, cards are memoized, map rendering has a recoverable boundary, and clipboard failures are handled without unhandled promises. Phone numbers render below the address only when present.
 - Validation: targeted ESLint, `tsc --noEmit`, and 12 service-shop boundary tests pass. Runtime browser Performance/Memory/Network evidence remains unavailable, so the commercial mobile page-crash root cause is not claimed as confirmed.
+
+## Map recovery and card UX V1.3
+
+- Root cause: the map integration treated the opaque listener returned by `naver.maps.Event.addListener()` as if it exposed `remove()`. Cleanup now uses official `Event.removeListener()`, map disposal uses `destroy()`, and SDK/map readiness plus retry generations are tracked independently.
+- Focus policy: delayed SDK initialization and retry replay the retained focus condition without another shop request. REGION uses first-page result `fitBounds`, NEARBY fits a radius around the customer coordinate, BOUNDS and load-more preserve the viewport, and card selection centers the selected shop. Programmatic movement and resize suppress the next idle notification.
+- Card UI: removed FO distance and three large action buttons. Phone is a `tel:` link with an independent 44px copy-icon target; a 44px chevron opens the existing Naver map URL. Clipboard feedback remains.
+- Region counts: no reviewed all-category aggregate RPC exists in the repository, so the V1.2 category cache remains unchanged and counts remain optional/unrendered. No SQL, migration, RPC, RLS, or Production data change was made.
+- Validation: targeted ESLint, `tsc --noEmit`, and 14 service-shop boundary tests pass. A real Naver SDK browser session is still required to validate rendering, focus and recovery visually.
