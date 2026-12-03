@@ -19,4 +19,5 @@ export type ServiceShop = {
 export type ServiceShopRegions = { sido: string[]; sigungu: string[]; subdistrict: string[]; dong: string[] };
 export type ServiceShopSearchResponse = { items: ServiceShop[]; total: number; page: number; limit: number; hasMore: boolean };
 export type ServiceRegionCategory = { categoryId: number; parentCategoryId: number | null; depth: 1 | 2 | 3; categoryName: string; displayOrder: number; shopCount?: number };
+export type ServiceRegionCategoryCount = { categoryId: number; shopCount: number };
 export type SelectedServiceRegion = { categoryId: number | null; depth: 0 | 1 | 2; label: string; rootName: string | null };

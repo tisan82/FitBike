@@ -1,0 +1,10 @@
+DO $guard$ BEGIN
+ IF (SELECT count(*) FROM public."20_service_shop")<>7266 OR (SELECT count(*) FROM public."20_service_shop" WHERE source_type='IMPORTED_LIST' AND NOT is_active AND verification_status='DISCOVERED')<>7247 OR (SELECT md5(string_agg(md5(to_jsonb(s)::text),'' ORDER BY service_shop_id)) FROM public."20_service_shop" s) IS DISTINCT FROM '1c8f5c019d51e7dac374f310d607b90f' OR (SELECT md5(string_agg(md5(to_jsonb(t)::text),'' ORDER BY service_shop_service_id)) FROM public."21_service_shop_service" t) IS DISTINCT FROM '592d3886be478dc3a3eedc0125370d65' THEN RAISE EXCEPTION 'Publication precondition failed'; END IF;
+END $guard$;
+CREATE POLICY "Public can read active imported discovered service shops" ON public."20_service_shop" FOR SELECT TO anon,authenticated USING (is_active=true AND verification_status='DISCOVERED' AND source_type='IMPORTED_LIST');
+DO $publish$ DECLARE affected bigint; BEGIN
+ UPDATE public."20_service_shop" SET is_active=true, updated_at=now() WHERE source_type='IMPORTED_LIST' AND NOT is_active AND verification_status='DISCOVERED';
+ GET DIAGNOSTICS affected=ROW_COUNT;
+ IF affected<>7247 OR (SELECT count(*) FROM public."20_service_shop" WHERE is_active AND verification_status='DISCOVERED' AND source_type='IMPORTED_LIST')<>7247 OR (SELECT md5(string_agg(md5(to_jsonb(s)::text),'' ORDER BY service_shop_id)) FROM public."20_service_shop" s WHERE verification_status='VERIFIED') IS DISTINCT FROM '0c741c64c760cd91a955337625a372e0' OR (SELECT md5(string_agg(md5((to_jsonb(s)-'is_active'-'updated_at')::text),'' ORDER BY service_shop_id)) FROM public."20_service_shop" s) IS DISTINCT FROM '8ba1cd4dca9df1a146fce0615ab357f0' OR (SELECT md5(string_agg(md5(to_jsonb(t)::text),'' ORDER BY service_shop_service_id)) FROM public."21_service_shop_service" t) IS DISTINCT FROM '592d3886be478dc3a3eedc0125370d65' THEN RAISE EXCEPTION 'Publication postcondition failed'; END IF;
+END $publish$;
+NOTIFY pgrst,'reload schema';

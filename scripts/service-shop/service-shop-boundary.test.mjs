@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 
@@ -48,6 +49,38 @@ test("nearby and bounds clear the selected category", async () => {
   const explorer = await read("src/features/service-shop/components/ServiceShopExplorer.tsx");
   assert.match(explorer, /const runNearby[\s\S]+setRegion\(NATIONWIDE\)[\s\S]+mode: "NEARBY"/);
   assert.match(explorer, /const searchBounds[\s\S]+setRegion\(NATIONWIDE\)[\s\S]+mode: "BOUNDS"/);
+});
+
+test("region counts are independently cached, validated, and rendered without blocking categories", async () => {
+  const [picker, explorer, route, cache, service] = await Promise.all([
+    read("src/features/service-shop/components/ServiceShopRegionPicker.tsx"),
+    read("src/features/service-shop/components/ServiceShopExplorer.tsx"),
+    read("src/app/api/v1/service-shops/regions/counts/route.ts"),
+    read("src/features/service-shop/services/service-region-category.client.ts"),
+    read("src/services/service-shop.service.ts"),
+  ]);
+  assert.match(service, /get_service_region_category_counts_v1/);
+  assert.match(service, /Number\.isSafeInteger/);
+  assert.match(route, /max-age=600/);
+  assert.match(route, /status: 503/);
+  assert.match(cache, /pendingCounts/);
+  assert.match(cache, /countListeners/);
+  assert.match(picker, /void loadServiceRegionCategoryCounts\(\)\.catch/);
+  assert.match(picker, /roots\.every\(\(root\) => counts\?\.has/);
+  assert.match(picker, /visibleRecent/);
+  assert.match(explorer, /regionCounts\?\.has\(option\.categoryId\)/);
+  assert.doesNotMatch(explorer, /loadServiceRegionCategoryCounts/);
+});
+
+test("reconciled Production migrations retain their exact checksums", async () => {
+  const migrations = [
+    ["supabase/migrations/20261202060355_fitbike_publish_imported_service_shops_20261202.sql", "a6e84dc2e741746370073f1aaef3d470"],
+    ["supabase/migrations/20261203085450_fitbike_service_region_category_counts_v1.sql", "f162eac3ff366dbe9c837a017352f1ed"],
+  ];
+  for (const [path, checksum] of migrations) {
+    const sql = await read(path);
+    assert.equal(createHash("md5").update(sql).digest("hex"), checksum);
+  }
 });
 
 test("mobile explorer starts idle without search UI or an initial shop request", async () => {

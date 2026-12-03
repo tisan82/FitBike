@@ -303,6 +303,8 @@ Worker identity comes from authenticated MCP user, not submitted tool arguments.
 
 `GET /api/v1/service-shops/regions` preserves the RPC-compatible root/child contract: without a parameter it returns root categories and `parentCategoryId={positive integer}` returns direct children with counts. `scope=all` returns the active category tree as `{ categoryId, parentCategoryId, depth, categoryName, displayOrder }` without counts, excludes children whose active parent is unavailable, and is server-cached for 24 hours. The customer UI preloads this response and shares one in-memory request/cache between the picker and explorer rather than inferring administrative levels from partially normalized address columns.
 
+`GET /api/v1/service-shops/regions/counts` calls `get_service_region_category_counts_v1()` once and returns `{ categoryId, shopCount }[]`. IDs are positive safe integers and counts are non-negative safe integers. Success is publicly cached for 10 minutes; RPC or validation failure returns HTTP 503 with `Cache-Control: no-store` and never substitutes an empty array. The client starts this independent request only when the region picker is first opened and shares one memory/in-flight cache between the picker and explorer.
+
 `nearby` is accepted only through `POST /api/v1/service-shops` with a JSON request body. Coordinates must not be appended to a URL, persisted, or emitted to analytics/logging; the response uses `Cache-Control: no-store`.
 
 All search modes require the deployed V1/V2 RPCs. On RPC failure return HTTP 503 instead of silently returning a truncated direct-table fallback. V1 delegates to V2. Public visibility remains governed by deployed RLS.
