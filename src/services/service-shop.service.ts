@@ -25,6 +25,26 @@ export async function getServiceRegionCategoryOptions(parentCategoryId: number |
   return ((data ?? []) as Array<{ category_id: number; parent_category_id: number | null; depth: number; category_name: string; display_order: number; shop_count: number }>).map((row) => ({ categoryId: Number(row.category_id), parentCategoryId: row.parent_category_id === null ? null : Number(row.parent_category_id), depth: row.depth as 1 | 2 | 3, categoryName: row.category_name, displayOrder: row.display_order, shopCount: Number(row.shop_count) }));
 }
 
+export async function getAllActiveServiceRegionCategories(): Promise<ServiceRegionCategory[]> {
+  const { data, error } = await createServerSupabaseClient()
+    .from("service_region_category")
+    .select("category_id,parent_category_id,depth,category_name,display_order")
+    .order("depth")
+    .order("display_order")
+    .order("category_id");
+  if (error) throw error;
+  const rows = (data ?? []) as Array<{ category_id: number; parent_category_id: number | null; depth: number; category_name: string; display_order: number }>;
+  const byId = new Map(rows.map((row) => [Number(row.category_id), row]));
+  const hasActiveAncestry = (row: typeof rows[number]): boolean => {
+    if (row.parent_category_id === null) return row.depth === 1;
+    const parent = byId.get(Number(row.parent_category_id));
+    return Boolean(parent && parent.depth === row.depth - 1 && hasActiveAncestry(parent));
+  };
+  return rows
+    .filter(hasActiveAncestry)
+    .map((row) => ({ categoryId: Number(row.category_id), parentCategoryId: row.parent_category_id === null ? null : Number(row.parent_category_id), depth: row.depth as 1 | 2 | 3, categoryName: row.category_name, displayOrder: row.display_order }));
+}
+
 export async function getPublishedServiceShopRegions(input: Omit<ServiceShopSearchInput, "mode" | "page" | "limit">): Promise<ServiceShopRegions> {
   const supabase = createServerSupabaseClient();
   const { data, error } = await supabase.rpc("service_shop_regions_v1", { p_sido: input.sido ?? null, p_sigungu: input.sigungu ?? null, p_subdistrict: input.subdistrict ?? null });

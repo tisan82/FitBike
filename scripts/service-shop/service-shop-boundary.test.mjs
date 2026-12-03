@@ -20,13 +20,17 @@ test("nearby coordinates use POST and public search preserves RLS", async () => 
   assert.match(migration, /is_active = true and s\.verification_status in \('VERIFIED', 'DISCOVERED'\)/i);
 });
 
-test("region picker uses deployed hierarchy and keeps five recent choices", async () => {
-  const [picker, explorer, route] = await Promise.all([read("src/features/service-shop/components/ServiceShopRegionPicker.tsx"), read("src/features/service-shop/components/ServiceShopExplorer.tsx"), read("src/app/api/v1/service-shops/regions/route.ts")]);
-  assert.match(picker, /parentCategoryId/);
+test("region picker shares the all-category cache and keeps five recent choices", async () => {
+  const [picker, explorer, route, cache] = await Promise.all([read("src/features/service-shop/components/ServiceShopRegionPicker.tsx"), read("src/features/service-shop/components/ServiceShopExplorer.tsx"), read("src/app/api/v1/service-shops/regions/route.ts"), read("src/features/service-shop/services/service-region-category.client.ts")]);
+  assert.match(picker, /loadServiceRegionCategories/);
+  assert.match(explorer, /preloadServiceRegionCategories/);
+  assert.match(cache, /pendingCategories/);
+  assert.match(cache, /regions\?scope=all/);
   assert.match(picker, /fitbike\.recent-service-regions\.v1/);
   assert.match(picker, /slice\(0, 5\)/);
   assert.match(explorer, /categoryId: categoryId \?\? region\.categoryId/);
   assert.match(route, /getServiceRegionCategoryOptions/);
+  assert.match(route, /max-age=86400/);
 });
 
 test("all search modes fail closed when RPC fails", async () => {
@@ -90,6 +94,17 @@ test("map caps markers and fits only a new result set", async () => {
   assert.match(map, /\[fitRevision\]/);
   assert.match(map, /setTimeout\(\(\) => setSdkError\(true\), 10000\)/);
   assert.match(map, /지도를 불러오는 중입니다/);
+  assert.match(map, /markers\.current\.has/);
+  assert.match(map, /entry\.listener\.remove/);
+  assert.match(map, /entry\.contentRect\.width === lastSize\.current\.width/);
+});
+
+test("pagination deduplicates requests and clipboard failures are handled", async () => {
+  const explorer = await read("src/features/service-shop/components/ServiceShopExplorer.tsx");
+  assert.match(explorer, /inFlightKey\.current === key/);
+  assert.match(explorer, /data\.items\.filter/);
+  assert.match(explorer, /await navigator\.clipboard\.writeText/);
+  assert.match(explorer, /catch \{ setCopyState\("error"\); \}/);
 });
 
 test("idle map movement exposes explicit bounds search", async () => {
