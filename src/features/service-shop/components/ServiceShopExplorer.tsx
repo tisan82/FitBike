@@ -1,8 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { ServiceShopMap, type Bounds } from "@/features/service-shop/components/ServiceShopMap";
+import { ServiceShopErrorBoundary } from "@/features/service-shop/components/ServiceShopErrorBoundary";
 import { ServiceShopRegionPicker } from "@/features/service-shop/components/ServiceShopRegionPicker";
+import { loadChildServiceRegionCategories, preloadServiceRegionCategories } from "@/features/service-shop/services/service-region-category.client";
 import type { SelectedServiceRegion, ServiceRegionCategory, ServiceShop, ServiceShopSearchResponse } from "@/features/service-shop/types/service-shop.types";
 
 const NATIONWIDE: SelectedServiceRegion = { categoryId: null, depth: 0, label: "지역 선택", rootName: null };
@@ -16,21 +18,42 @@ type SearchCondition =
   | { mode: "BOUNDS"; bounds: Bounds };
 type Attempt = { condition: SearchCondition; page: number; append: boolean };
 
+const ServiceShopCard = memo(function ServiceShopCard({ shop, selected, onSelect }: { shop: ServiceShop; selected: boolean; onSelect(id: number): void }) {
+  const [copyState, setCopyState] = useState<"idle" | "success" | "error">("idle");
+  const copyPhone = async () => {
+    if (!shop.phone) return;
+    try {
+      if (!navigator.clipboard) throw new Error("CLIPBOARD_UNAVAILABLE");
+      await navigator.clipboard.writeText(shop.phone);
+      setCopyState("success");
+    } catch { setCopyState("error"); }
+  };
+  return <article aria-current={selected ? "true" : undefined} className={`rounded-xl border p-3 ${selected ? "border-primary ring-2 ring-selected-background" : "border-border"}`} id={`service-shop-${shop.serviceShopId}`}>
+    <button className="w-full text-left" onClick={() => onSelect(shop.serviceShopId)} type="button"><strong>{shop.shopName}</strong><span className="block text-sm leading-6 text-foreground-secondary">{shop.roadAddress ?? shop.address}</span>{shop.phone && <span className="block text-sm text-foreground-secondary">{shop.phone}</span>}{shop.distanceKm != null && <span className="block text-sm font-bold text-primary">직선거리 {shop.distanceKm.toFixed(1)}km</span>}</button>
+    {shop.services.length > 0 && <p className="mt-2 text-sm text-foreground-secondary">검증 정비: {shop.services.join(", ")}</p>}
+    <div className="mt-2 flex flex-wrap gap-2">{shop.phone && <><a className="inline-flex min-h-11 items-center rounded-xl border border-border px-3 text-sm font-bold" href={`tel:${shop.phone}`}>전화</a><button className="min-h-11 rounded-xl border border-border px-3 text-sm" onClick={() => void copyPhone()} type="button">연락처 복사</button></>}<a className="inline-flex min-h-11 items-center rounded-xl bg-primary px-3 text-sm font-bold text-white" href={`https://map.naver.com/p/search/${encodeURIComponent(`${shop.shopName} ${shop.roadAddress ?? shop.address}`)}`} rel="noopener noreferrer" target="_blank">네이버 지도에서 보기</a></div>
+    <p aria-live="polite" className="mt-1 text-xs text-foreground-secondary">{copyState === "success" ? "연락처를 복사했습니다." : copyState === "error" ? "연락처를 복사하지 못했습니다." : ""}</p>
+  </article>;
+});
+
 export function ServiceShopExplorer({ naverMapClientId }: { naverMapClientId: string | null }) {
   const [shops, setShops] = useState<ServiceShop[]>([]), [total, setTotal] = useState(0), [page, setPage] = useState(0), [hasMore, setHasMore] = useState(false);
   const [region, setRegion] = useState<SelectedServiceRegion>(NATIONWIDE), [detailOptions, setDetailOptions] = useState<ServiceRegionCategory[]>([]), [detailCategoryId, setDetailCategoryId] = useState<number | null>(null);
   const [mode, setMode] = useState<SearchMode>("IDLE"), [requestState, setRequestState] = useState<RequestState>("idle"), [selected, setSelected] = useState<number | null>(null), [error, setError] = useState<string | null>(null);
   const [viewportBounds, setViewportBounds] = useState<Bounds | null>(null), [boundsDirty, setBoundsDirty] = useState(false), [panelOpen, setPanelOpen] = useState(true), [nearbyOpen, setNearbyOpen] = useState(false), [nearbyRadius, setNearbyRadius] = useState(3), [fitRevision, setFitRevision] = useState(0);
-  const requestId = useRef(0), requestController = useRef<AbortController | null>(null), confirmedCondition = useRef<SearchCondition | null>(null), retryAttempt = useRef<Attempt | null>(null);
+  const requestId = useRef(0), requestController = useRef<AbortController | null>(null), inFlightKey = useRef<string | null>(null), confirmedCondition = useRef<SearchCondition | null>(null), retryAttempt = useRef<Attempt | null>(null);
   const locationRef = useRef<{ lat: number; lng: number; recordedAt: number } | null>(null), locationActionId = useRef(0);
   const detailRequestId = useRef(0), detailController = useRef<AbortController | null>(null);
 
   useEffect(() => () => { requestController.current?.abort(); detailController.current?.abort(); locationActionId.current += 1; }, []);
+  useEffect(() => { void preloadServiceRegionCategories().catch(() => { /* Picker owns the scoped retry UI. */ }); }, []);
 
   const execute = useCallback(async (condition: SearchCondition, targetPage = 1, append = false) => {
+    const key = JSON.stringify({ condition, targetPage, append });
+    if (inFlightKey.current === key) return;
     requestController.current?.abort();
     const controller = new AbortController(), id = ++requestId.current;
-    requestController.current = controller; confirmedCondition.current = condition; retryAttempt.current = { condition, page: targetPage, append };
+    requestController.current = controller; inFlightKey.current = key; confirmedCondition.current = condition; retryAttempt.current = { condition, page: targetPage, append };
     setMode(condition.mode); setRequestState("loading"); setError(null);
     if (!append) { setSelected(null); setShops([]); setTotal(0); setPage(0); setHasMore(false); }
     const params = new URLSearchParams({ mode: condition.mode.toLowerCase(), page: String(targetPage), limit: "20" });
@@ -49,14 +72,13 @@ export function ServiceShopExplorer({ naverMapClientId }: { naverMapClientId: st
     } catch (caught) {
       if ((caught as Error).name === "AbortError" || id !== requestId.current) return;
       setRequestState("error"); setError("정비소 정보를 불러오지 못했습니다. 다시 시도해 주세요.");
-    }
+    } finally { if (id === requestId.current) inFlightKey.current = null; }
   }, []);
 
   useEffect(() => {
     detailController.current?.abort(); const id = ++detailRequestId.current;
     if (region.depth !== 2 || region.categoryId === null) { queueMicrotask(() => setDetailOptions([])); return; }
-    const controller = new AbortController(); detailController.current = controller;
-    void fetch(`/api/v1/service-shops/regions?parentCategoryId=${region.categoryId}`, { cache: "no-store", signal: controller.signal }).then((response) => response.ok ? response.json() as Promise<ServiceRegionCategory[]> : Promise.reject()).then((options) => { if (id === detailRequestId.current) setDetailOptions(options); }).catch((caught) => { if ((caught as Error).name !== "AbortError" && id === detailRequestId.current) setDetailOptions([]); });
+    void loadChildServiceRegionCategories(region.categoryId).then((options) => { if (id === detailRequestId.current) setDetailOptions(options); }).catch(() => { if (id === detailRequestId.current) setDetailOptions([]); });
   }, [region]);
 
   const invalidateLocation = () => { locationActionId.current += 1; };
@@ -76,7 +98,7 @@ export function ServiceShopExplorer({ naverMapClientId }: { naverMapClientId: st
   const loadMore = () => { const condition = confirmedCondition.current; if (!condition || !hasMore || requestState === "loading") return; void execute(condition, page + 1, true); };
 
   const controls = <div><div className="grid grid-cols-2 gap-2"><ServiceShopRegionPicker onSelect={chooseRegion} selected={region} /><div className="relative"><button aria-expanded={nearbyOpen} className="min-h-11 w-full rounded-xl border border-border px-3 text-left text-sm font-bold" onClick={() => setNearbyOpen((value) => !value)} type="button">내 주변 · {nearbyRadius}km</button>{nearbyOpen && <div className="absolute inset-x-0 top-full z-20 mt-1 grid grid-cols-3 gap-1 rounded-xl border border-border bg-surface p-2 shadow">{[3, 5, 10].map((radius) => <button className="min-h-11 rounded-lg border border-border text-sm" key={radius} onClick={() => runNearby(radius)} type="button">{radius}km</button>)}</div>}</div></div>{detailOptions.length > 0 && <div aria-label="상세 지역" className="mt-3 flex gap-2 overflow-x-auto pb-2"><button aria-pressed={detailCategoryId === null} className="min-h-11 shrink-0 rounded-full border border-border px-4 text-sm aria-pressed:border-primary aria-pressed:bg-selected-background" onClick={() => chooseDetail(null)} type="button">전체</button>{detailOptions.map((option) => <button aria-pressed={detailCategoryId === option.categoryId} className="min-h-11 shrink-0 rounded-full border border-border px-4 text-sm aria-pressed:border-primary aria-pressed:bg-selected-background" key={option.categoryId} onClick={() => chooseDetail(option.categoryId)} type="button">{option.categoryName}</button>)}</div>}</div>;
-  const list = <div className="p-4"><div className="bg-surface pb-3">{controls}<p aria-live="polite" className="mt-3 text-sm text-foreground-secondary">{requestState === "loading" ? "불러오는 중입니다." : requestState === "idle" ? "지역을 선택하거나 내 주변 정비소를 찾아보세요." : `검색 결과 ${total.toLocaleString()}곳`}</p>{error && <div className="mt-2 flex items-center gap-2" role="alert"><p className="text-sm text-red-700">{error}</p>{mode !== "IDLE" && <button className="min-h-11 shrink-0 rounded-xl border border-border px-3 text-sm" onClick={retry} type="button">다시 시도</button>}</div>}</div>{requestState === "idle" && <div className="rounded-xl bg-surface-secondary px-4 py-8 text-center"><strong>정비소를 찾아보세요.</strong><p className="mt-2 text-sm text-foreground-secondary">지역을 선택하거나 내 주변 정비소를 찾아보세요.</p></div>}<ul className="space-y-2">{shops.map((shop) => <li key={shop.serviceShopId}><article aria-current={selected === shop.serviceShopId ? "true" : undefined} className={`rounded-xl border p-3 ${selected === shop.serviceShopId ? "border-primary ring-2 ring-selected-background" : "border-border"}`} id={`service-shop-${shop.serviceShopId}`}><button className="w-full text-left" onClick={() => setSelected(shop.serviceShopId)} type="button"><strong>{shop.shopName}</strong><span className="block text-sm leading-6 text-foreground-secondary">{shop.roadAddress ?? shop.address}</span>{shop.distanceKm != null && <span className="block text-sm font-bold text-primary">직선거리 {shop.distanceKm.toFixed(1)}km</span>}</button>{shop.services.length > 0 && <p className="mt-2 text-sm text-foreground-secondary">검증 정비: {shop.services.join(", ")}</p>}<div className="mt-2 flex flex-wrap gap-2">{shop.phone && <><a className="inline-flex min-h-11 items-center rounded-xl border border-border px-3 text-sm font-bold" href={`tel:${shop.phone}`}>전화</a><button className="min-h-11 rounded-xl border border-border px-3 text-sm" onClick={() => void navigator.clipboard?.writeText(shop.phone!)} type="button">연락처 복사</button></>}<a className="inline-flex min-h-11 items-center rounded-xl bg-primary px-3 text-sm font-bold text-white" href={`https://map.naver.com/p/search/${encodeURIComponent(`${shop.shopName} ${shop.roadAddress ?? shop.address}`)}`} rel="noopener noreferrer" target="_blank">네이버 지도에서 보기</a></div></article></li>)}</ul>{requestState === "empty" && <p className="py-8 text-center text-sm text-foreground-secondary">조건에 맞는 정비소가 없습니다.</p>}{hasMore && <button className="mt-3 min-h-11 w-full rounded-xl border border-border disabled:opacity-50" disabled={requestState === "loading"} onClick={loadMore} type="button">{requestState === "loading" ? "불러오는 중" : "더 보기"}</button>}</div>;
+  const list = <div className="p-4"><div className="bg-surface pb-3">{controls}<p aria-live="polite" className="mt-3 text-sm text-foreground-secondary">{requestState === "loading" ? "불러오는 중입니다." : requestState === "idle" ? "지역을 선택하거나 내 주변 정비소를 찾아보세요." : `검색 결과 ${total.toLocaleString()}곳`}</p>{error && <div className="mt-2 flex items-center gap-2" role="alert"><p className="text-sm text-red-700">{error}</p>{mode !== "IDLE" && <button className="min-h-11 shrink-0 rounded-xl border border-border px-3 text-sm" onClick={retry} type="button">다시 시도</button>}</div>}</div>{requestState === "idle" && <div className="rounded-xl bg-surface-secondary px-4 py-8 text-center"><strong>정비소를 찾아보세요.</strong><p className="mt-2 text-sm text-foreground-secondary">지역을 선택하거나 내 주변 정비소를 찾아보세요.</p></div>}<ul className="space-y-2">{shops.map((shop) => <li key={shop.serviceShopId}><ServiceShopCard onSelect={setSelected} selected={selected === shop.serviceShopId} shop={shop} /></li>)}</ul>{requestState === "empty" && <p className="py-8 text-center text-sm text-foreground-secondary">조건에 맞는 정비소가 없습니다.</p>}{hasMore && <button className="mt-3 min-h-11 w-full rounded-xl border border-border disabled:opacity-50" disabled={requestState === "loading"} onClick={loadMore} type="button">{requestState === "loading" ? "불러오는 중" : "더 보기"}</button>}</div>;
 
-  return <section aria-label="전국 정비소 탐색" className="flex flex-col border-y border-border bg-surface lg:h-[calc(100dvh-8rem)] lg:min-h-[640px] lg:flex-row lg:overflow-hidden"><aside className={`${panelOpen ? "lg:block" : "lg:hidden"} order-2 w-full lg:order-1 lg:w-[380px] lg:shrink-0 lg:overflow-y-auto`}>{list}</aside><div className="relative order-1 h-[clamp(240px,32dvh,280px)] w-full shrink-0 lg:order-2 lg:h-full lg:flex-1"><ServiceShopMap clientId={naverMapClientId} fitRevision={fitRevision} onBoundsDirty={(next) => { setViewportBounds(next); setBoundsDirty(true); }} onSelect={setSelected} resizeKey={String(panelOpen)} selectedShopId={selected} shops={shops} />{boundsDirty && <button className="absolute left-1/2 top-3 min-h-11 -translate-x-1/2 rounded-xl bg-surface px-4 text-sm font-bold shadow" onClick={searchBounds} type="button">현 지도에서 다시 검색</button>}<button aria-expanded={panelOpen} className="absolute right-3 top-3 hidden min-h-11 rounded-xl border border-border bg-surface px-3 lg:block" onClick={() => setPanelOpen((value) => !value)} type="button">{panelOpen ? "패널 접기" : "패널 열기"}</button></div></section>;
+  return <section aria-label="전국 정비소 탐색" className="flex flex-col border-y border-border bg-surface lg:h-[calc(100dvh-8rem)] lg:min-h-[640px] lg:flex-row lg:overflow-hidden"><aside className={`${panelOpen ? "lg:block" : "lg:hidden"} order-2 w-full lg:order-1 lg:w-[380px] lg:shrink-0 lg:overflow-y-auto`}>{list}</aside><div className="relative order-1 h-[clamp(240px,32dvh,280px)] w-full shrink-0 lg:order-2 lg:h-full lg:flex-1"><ServiceShopErrorBoundary fallback={<div className="flex h-full items-center justify-center bg-surface-secondary p-6 text-center text-sm text-foreground-secondary" role="alert">지도를 표시하지 못했습니다. 정비소 목록은 계속 이용할 수 있습니다.</div>}><ServiceShopMap clientId={naverMapClientId} fitRevision={fitRevision} onBoundsDirty={(next) => { setViewportBounds(next); setBoundsDirty(true); }} onSelect={setSelected} resizeKey={String(panelOpen)} selectedShopId={selected} shops={shops} /></ServiceShopErrorBoundary>{boundsDirty && <button className="absolute left-1/2 top-3 min-h-11 -translate-x-1/2 rounded-xl bg-surface px-4 text-sm font-bold shadow" onClick={searchBounds} type="button">현 지도에서 다시 검색</button>}<button aria-expanded={panelOpen} className="absolute right-3 top-3 hidden min-h-11 rounded-xl border border-border bg-surface px-3 lg:block" onClick={() => setPanelOpen((value) => !value)} type="button">{panelOpen ? "패널 접기" : "패널 열기"}</button></div></section>;
 }

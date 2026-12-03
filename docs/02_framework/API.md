@@ -301,7 +301,7 @@ Worker identity comes from authenticated MCP user, not submitted tool arguments.
 
 `GET /api/v1/service-shops` supports `region`, `search`, and `bounds` modes. It returns only the public shop projection (`items`, `total`, `page`, `limit`, `hasMore`); review, rating, and unverified service fields are never returned. Default limit is 20 and the maximum is 50. The optional positive `categoryId` filters through the operational region-category mapping and fails closed when the category search RPC is unavailable.
 
-`GET /api/v1/service-shops/regions` returns active operational region categories from `get_service_region_category_options`. Without a parameter it returns root categories; `parentCategoryId={positive integer}` returns direct children. The customer UI uses these curated categories rather than inferring administrative levels from partially normalized address columns.
+`GET /api/v1/service-shops/regions` preserves the RPC-compatible root/child contract: without a parameter it returns root categories and `parentCategoryId={positive integer}` returns direct children with counts. `scope=all` returns the active category tree as `{ categoryId, parentCategoryId, depth, categoryName, displayOrder }` without counts, excludes children whose active parent is unavailable, and is server-cached for 24 hours. The customer UI preloads this response and shares one in-memory request/cache between the picker and explorer rather than inferring administrative levels from partially normalized address columns.
 
 `nearby` is accepted only through `POST /api/v1/service-shops` with a JSON request body. Coordinates must not be appended to a URL, persisted, or emitted to analytics/logging; the response uses `Cache-Control: no-store`.
 

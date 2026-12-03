@@ -67,3 +67,10 @@
 - Region options and third-depth requests are cancellable. The region selector uses a body Portal with scroll lock, Escape/cancel/close, focus restoration, loading/error states, and recent selections inside the dialog.
 - Search UI and `/shops` search-focused metadata were removed without changing the existing backend search contract, RPCs, RLS, or Production data.
 - Validation: changed-file ESLint, `tsc --noEmit`, seven service-shop boundary tests, `git diff --check`, and one Production build pass. Browser access host was unavailable, so 360/390/430px visual verification remains pending Preview.
+
+## Lookup performance and page stability V1.2
+
+- Region categories now preload once through `scope=all`, use a shared client memory/in-flight cache, and carry a 24-hour public server-cache contract. The legacy parent RPC contract remains available. Counts are omitted until an efficient one-request aggregate is reviewed; missing counts are not rendered as zero.
+- Map markers are diffed by `serviceShopId`; unchanged markers and listeners survive pagination and selection changes. The 100-marker cap, current viewport on load-more, SDK fallback, and explicit bounds search remain intact. ResizeObserver work is size-gated and animation-frame limited.
+- Duplicate in-flight pagination is blocked, result IDs remain deduplicated, cards are memoized, map rendering has a recoverable boundary, and clipboard failures are handled without unhandled promises. Phone numbers render below the address only when present.
+- Validation: targeted ESLint, `tsc --noEmit`, and 12 service-shop boundary tests pass. Runtime browser Performance/Memory/Network evidence remains unavailable, so the commercial mobile page-crash root cause is not claimed as confirmed.
