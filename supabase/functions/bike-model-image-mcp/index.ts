@@ -7,7 +7,8 @@ const url = Deno.env.get("SUPABASE_URL")!;
 const bucket = "bike-model-staging";
 const endpoint = `${url}/functions/v1/bike-model-image-mcp`;
 const authorizationServer = `${url}/auth/v1`;
-const resourceMetadata = `${endpoint}/.well-known/oauth-protected-resource`;
+const resourceMetadata = `${endpoint}/oauth-protected-resource`;
+const authorizationMetadata = `${url}/.well-known/oauth-authorization-server/auth/v1`;
 const oauthSecurity = [{ type: "oauth2", scopes: ["email"] }];
 const sb = createClient(url, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false, autoRefreshToken: false } });
 const uuid = (value: unknown) => typeof value === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
@@ -25,9 +26,10 @@ async function auth(req: Request) {
   const token = req.headers.get("authorization")?.match(/^Bearer (.+)$/i)?.[1];
   if (!token) throw new Error("AUTHENTICATION_REQUIRED");
   const { data, error } = await sb.auth.getUser(token);
-  if (error || !data.user?.email_confirmed_at) throw new Error("INVALID_ACCESS_TOKEN");
+  if (error || !data.user) throw new Error("INVALID_ACCESS_TOKEN");
   const allowed = (Deno.env.get("BIKE_MODEL_IMAGE_MCP_OPERATOR_EMAILS") ?? "").split(",").map((x) => x.trim().toLowerCase()).filter(Boolean);
-  if (!allowed.includes((data.user.email ?? "").toLowerCase())) throw new Error("OPERATOR_ACCESS_DENIED");
+  if (!allowed.length) throw new Error("OPERATOR_CONFIGURATION_REQUIRED");
+  if (!data.user.email_confirmed_at || !allowed.includes((data.user.email ?? "").toLowerCase())) throw new Error("OPERATOR_ACCESS_DENIED");
 }
 
 function validateCommon(a: Args) {
@@ -143,14 +145,15 @@ Deno.serve(async (req) => {
       return json({ resource: endpoint, authorization_servers: [authorizationServer], bearer_methods_supported: ["header"], scopes_supported: ["email"] });
     }
     if (req.method === "GET" && requestUrl.pathname.endsWith("/.well-known/oauth-authorization-server")) {
-      return json({ issuer: authorizationServer, authorization_endpoint: `${authorizationServer}/authorize`, token_endpoint: `${authorizationServer}/token`, jwks_uri: `${authorizationServer}/.well-known/jwks.json`, response_types_supported: ["code"], grant_types_supported: ["authorization_code", "refresh_token"], code_challenge_methods_supported: ["S256"], token_endpoint_auth_methods_supported: ["none"], scopes_supported: ["email"] });
+      // Supabase Auth is the authorization server; do not synthesize its discovery document.
+      return new Response(null, { status: 302, headers: { location: authorizationMetadata, "cache-control": "no-store" } });
     }
     await auth(req);
     if (req.method !== "POST") return json({ error: "METHOD_NOT_ALLOWED" }, 405);
     const body = await req.json() as { jsonrpc?: string; id?: string | number; method?: string; params?: { name?: string; arguments?: Args } };
     activeRequestId = body.id ?? null;
     if (body.jsonrpc !== "2.0") return json({ jsonrpc: "2.0", id: body.id ?? null, error: { code: -32600, message: "Invalid JSON-RPC" } }, 400);
-    if (body.method === "initialize") return json({ jsonrpc: "2.0", id: body.id ?? null, result: { protocolVersion: "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "FitBike_Model_Image", version: "0.1.0" } } });
+    if (body.method === "initialize") return json({ jsonrpc: "2.0", id: body.id ?? null, result: { protocolVersion: "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "FitBike_Model_Image", version: "0.4.1" } } });
     if (body.method === "notifications/initialized") return new Response(null, { status: 204 });
     if (body.method === "tools/list") return json({ jsonrpc: "2.0", id: body.id ?? null, result: { tools: [{ name: "save_source_image", description: "Download, verify and preserve one official model source image in private staging storage.", securitySchemes: oauthSecurity, _meta: { securitySchemes: oauthSecurity }, inputSchema: { type: "object", properties: { operation_id: { type: "string" }, bike_model_id: { type: "integer" }, bike_model_year_id: { type: "integer" }, source_page_url: { type: "string", format: "uri" }, source_image_url: { type: "string", format: "uri" }, source_owner: { type: "string" }, expected_source_sha256: { type: "string", pattern: "^[a-f0-9]{64}$" }, candidate_no: { type: "integer", minimum: 1, maximum: 99 } }, required: ["operation_id", "bike_model_id", "bike_model_year_id", "source_page_url", "source_image_url", "source_owner", "expected_source_sha256", "candidate_no"], additionalProperties: false } }, { name: "inspect_model_image", description: "Read back one saved model image and return metadata or an actual image content block.", securitySchemes: oauthSecurity, _meta: { securitySchemes: oauthSecurity }, inputSchema: { type: "object", properties: { operation_id: { type: "string" }, expected_sha256: { type: "string", pattern: "^[a-f0-9]{64}$" }, view: { type: "string", enum: ["PREVIEW", "ORIGINAL", "METADATA"] } }, required: ["operation_id", "expected_sha256", "view"], additionalProperties: false } }] } });
     if (body.method !== "tools/call") return json({ jsonrpc: "2.0", id: body.id ?? null, error: { code: -32601, message: "Method not found" } }, 404);
@@ -165,9 +168,10 @@ Deno.serve(async (req) => {
     return json({ jsonrpc: "2.0", id: body.id ?? null, result: { content } });
   } catch (error) {
     const message = error instanceof Error ? error.message : "MCP_OPERATION_FAILED";
-    const status = message.includes("AUTHENTICATION") || message.includes("ACCESS") ? 401 : 200;
+    const status = message === "AUTHENTICATION_REQUIRED" || message === "INVALID_ACCESS_TOKEN" ? 401 : message === "OPERATOR_ACCESS_DENIED" ? 403 : message === "OPERATOR_CONFIGURATION_REQUIRED" ? 503 : 200;
     const mutationOutcome = /OUTCOME_UNKNOWN|PATH_CONFLICT|SHA256_MISMATCH|READ_FAILED|UPLOAD_FAILED/.test(message) ? "UNKNOWN" : "NOT_ATTEMPTED";
     const headers = status === 401 ? { "www-authenticate": `Bearer resource_metadata="${resourceMetadata}"` } : undefined;
+    if (status !== 200) return json({ error: message }, status, headers);
     return json({ jsonrpc: "2.0", id: activeRequestId, result: { isError: true, content: [{ type: "text", text: JSON.stringify({ code: message, mutationOutcome }) }] } }, status, headers);
   }
 });

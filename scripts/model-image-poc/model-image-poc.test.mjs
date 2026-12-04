@@ -43,7 +43,12 @@ test("model source intake validates IDs, official HTTPS source, MIME, size, SHA 
   assert.match(source, /oauth-authorization-server/);
   assert.match(source, /www-authenticate/);
   assert.match(source, /securitySchemes: oauthSecurity/);
-  assert.match(source, /authorization_endpoint/);
+  assert.match(source, /\.well-known\/oauth-authorization-server\/auth\/v1/);
+  assert.match(source, /location: authorizationMetadata/);
+  assert.doesNotMatch(source, /authorization_endpoint:/);
+  assert.match(source, /OPERATOR_CONFIGURATION_REQUIRED/);
+  assert.match(source, /await auth\(req\)/);
+  assert.match(source, /INVALID_ACCESS_TOKEN" \? 401/);
 });
 
 test("dedicated downloader pins the validated address and aborts oversized streams", async () => {
