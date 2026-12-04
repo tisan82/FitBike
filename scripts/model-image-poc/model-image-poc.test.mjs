@@ -39,6 +39,11 @@ test("model source intake validates IDs, official HTTPS source, MIME, size, SHA 
   assert.match(source, /notifications\/initialized/);
   assert.match(source, /MCP_IMAGE_RESPONSE_TOO_LARGE/);
   assert.match(source, /alphaChannel/);
+  assert.match(source, /oauth-protected-resource/);
+  assert.match(source, /oauth-authorization-server/);
+  assert.match(source, /www-authenticate/);
+  assert.match(source, /securitySchemes: oauthSecurity/);
+  assert.match(source, /authorization_endpoint/);
 });
 
 test("dedicated downloader pins the validated address and aborts oversized streams", async () => {

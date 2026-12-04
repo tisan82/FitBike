@@ -5,11 +5,15 @@ import { probeRaster } from "./inspection.ts";
 
 const url = Deno.env.get("SUPABASE_URL")!;
 const bucket = "bike-model-staging";
+const endpoint = `${url}/functions/v1/bike-model-image-mcp`;
+const authorizationServer = `${url}/auth/v1`;
+const resourceMetadata = `${endpoint}/.well-known/oauth-protected-resource`;
+const oauthSecurity = [{ type: "oauth2", scopes: ["email"] }];
 const sb = createClient(url, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false, autoRefreshToken: false } });
 const uuid = (value: unknown) => typeof value === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
 const sha = (value: unknown) => typeof value === "string" && /^[a-f0-9]{64}$/i.test(value);
 const id = (value: unknown) => Number.isSafeInteger(value) && (value as number) > 0;
-const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
+const json = (body: unknown, status = 200, extraHeaders: Record<string, string> = {}) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", "cache-control": "no-store", ...extraHeaders } });
 const text = (value: unknown) => typeof value === "string" && value.trim().length > 0 && value.length <= 4096;
 const digest = async (bytes: Uint8Array) => Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)), (x) => x.toString(16).padStart(2, "0")).join("");
 const encode = (bytes: Uint8Array) => { let value = ""; const chunk = 0x8000; for (let i = 0; i < bytes.length; i += chunk) value += String.fromCharCode(...bytes.subarray(i, i + chunk)); return btoa(value); };
@@ -134,6 +138,13 @@ async function inspectImage(a: Args) {
 Deno.serve(async (req) => {
   let activeRequestId: string | number | null = null;
   try {
+    const requestUrl = new URL(req.url);
+    if (req.method === "GET" && (requestUrl.pathname.endsWith("/.well-known/oauth-protected-resource") || requestUrl.pathname.endsWith("/oauth-protected-resource"))) {
+      return json({ resource: endpoint, authorization_servers: [authorizationServer], bearer_methods_supported: ["header"], scopes_supported: ["email"] });
+    }
+    if (req.method === "GET" && requestUrl.pathname.endsWith("/.well-known/oauth-authorization-server")) {
+      return json({ issuer: authorizationServer, authorization_endpoint: `${authorizationServer}/authorize`, token_endpoint: `${authorizationServer}/token`, jwks_uri: `${authorizationServer}/.well-known/jwks.json`, response_types_supported: ["code"], grant_types_supported: ["authorization_code", "refresh_token"], code_challenge_methods_supported: ["S256"], token_endpoint_auth_methods_supported: ["none"], scopes_supported: ["email"] });
+    }
     await auth(req);
     if (req.method !== "POST") return json({ error: "METHOD_NOT_ALLOWED" }, 405);
     const body = await req.json() as { jsonrpc?: string; id?: string | number; method?: string; params?: { name?: string; arguments?: Args } };
@@ -141,7 +152,7 @@ Deno.serve(async (req) => {
     if (body.jsonrpc !== "2.0") return json({ jsonrpc: "2.0", id: body.id ?? null, error: { code: -32600, message: "Invalid JSON-RPC" } }, 400);
     if (body.method === "initialize") return json({ jsonrpc: "2.0", id: body.id ?? null, result: { protocolVersion: "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "FitBike_Model_Image", version: "0.1.0" } } });
     if (body.method === "notifications/initialized") return new Response(null, { status: 204 });
-    if (body.method === "tools/list") return json({ jsonrpc: "2.0", id: body.id ?? null, result: { tools: [{ name: "save_source_image", description: "Download, verify and preserve one official model source image in private staging storage.", inputSchema: { type: "object", properties: { operation_id: { type: "string" }, bike_model_id: { type: "integer" }, bike_model_year_id: { type: "integer" }, source_page_url: { type: "string", format: "uri" }, source_image_url: { type: "string", format: "uri" }, source_owner: { type: "string" }, expected_source_sha256: { type: "string", pattern: "^[a-f0-9]{64}$" }, candidate_no: { type: "integer", minimum: 1, maximum: 99 } }, required: ["operation_id", "bike_model_id", "bike_model_year_id", "source_page_url", "source_image_url", "source_owner", "expected_source_sha256", "candidate_no"], additionalProperties: false } }, { name: "inspect_model_image", description: "Read back one saved model image and return metadata or an actual image content block.", inputSchema: { type: "object", properties: { operation_id: { type: "string" }, expected_sha256: { type: "string", pattern: "^[a-f0-9]{64}$" }, view: { type: "string", enum: ["PREVIEW", "ORIGINAL", "METADATA"] } }, required: ["operation_id", "expected_sha256", "view"], additionalProperties: false } }] } });
+    if (body.method === "tools/list") return json({ jsonrpc: "2.0", id: body.id ?? null, result: { tools: [{ name: "save_source_image", description: "Download, verify and preserve one official model source image in private staging storage.", securitySchemes: oauthSecurity, _meta: { securitySchemes: oauthSecurity }, inputSchema: { type: "object", properties: { operation_id: { type: "string" }, bike_model_id: { type: "integer" }, bike_model_year_id: { type: "integer" }, source_page_url: { type: "string", format: "uri" }, source_image_url: { type: "string", format: "uri" }, source_owner: { type: "string" }, expected_source_sha256: { type: "string", pattern: "^[a-f0-9]{64}$" }, candidate_no: { type: "integer", minimum: 1, maximum: 99 } }, required: ["operation_id", "bike_model_id", "bike_model_year_id", "source_page_url", "source_image_url", "source_owner", "expected_source_sha256", "candidate_no"], additionalProperties: false } }, { name: "inspect_model_image", description: "Read back one saved model image and return metadata or an actual image content block.", securitySchemes: oauthSecurity, _meta: { securitySchemes: oauthSecurity }, inputSchema: { type: "object", properties: { operation_id: { type: "string" }, expected_sha256: { type: "string", pattern: "^[a-f0-9]{64}$" }, view: { type: "string", enum: ["PREVIEW", "ORIGINAL", "METADATA"] } }, required: ["operation_id", "expected_sha256", "view"], additionalProperties: false } }] } });
     if (body.method !== "tools/call") return json({ jsonrpc: "2.0", id: body.id ?? null, error: { code: -32601, message: "Method not found" } }, 404);
     const name = body.params?.name, args = body.params?.arguments ?? {};
     const result = name === "save_source_image" ? await saveSource(args) : name === "inspect_model_image" ? await inspectImage(args) : (() => { throw new Error("UNKNOWN_TOOL"); })();
@@ -156,6 +167,7 @@ Deno.serve(async (req) => {
     const message = error instanceof Error ? error.message : "MCP_OPERATION_FAILED";
     const status = message.includes("AUTHENTICATION") || message.includes("ACCESS") ? 401 : 200;
     const mutationOutcome = /OUTCOME_UNKNOWN|PATH_CONFLICT|SHA256_MISMATCH|READ_FAILED|UPLOAD_FAILED/.test(message) ? "UNKNOWN" : "NOT_ATTEMPTED";
-    return json({ jsonrpc: "2.0", id: activeRequestId, result: { isError: true, content: [{ type: "text", text: JSON.stringify({ code: message, mutationOutcome }) }] } }, status);
+    const headers = status === 401 ? { "www-authenticate": `Bearer resource_metadata="${resourceMetadata}"` } : undefined;
+    return json({ jsonrpc: "2.0", id: activeRequestId, result: { isError: true, content: [{ type: "text", text: JSON.stringify({ code: message, mutationOutcome }) }] } }, status, headers);
   }
 });
