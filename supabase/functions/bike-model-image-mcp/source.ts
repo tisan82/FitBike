@@ -57,8 +57,18 @@ async function fetchPinned(url: URL, address: string, signal: AbortSignal) {
     if (status !== 200) throw Error(`SOURCE_HTTP_${status}`);
     const mime = (headers["content-type"] ?? "").split(";", 1)[0].trim().toLowerCase();
     if (!["image/png", "image/jpeg", "image/webp"].includes(mime)) throw Error("SOURCE_MIME_INVALID");
-    const body = raw.subarray(headerEnd);
-    if (headers["content-length"] && Number(headers["content-length"]) !== body.length) throw Error("SOURCE_HTTP_INVALID");
+    let body = raw.subarray(headerEnd);
+    if (headers["transfer-encoding"]?.toLowerCase() === "chunked") {
+      const parts: Uint8Array[] = []; let position = 0; let size = 0;
+      while (position < body.length) {
+        const end = body.indexOf(13, position); if (end < 0 || body[end + 1] !== 10) throw Error("SOURCE_HTTP_INVALID");
+        const length = Number.parseInt(new TextDecoder().decode(body.subarray(position, end)).split(";", 1)[0], 16); if (!Number.isFinite(length) || length < 0) throw Error("SOURCE_HTTP_INVALID");
+        position = end + 2; if (length === 0) break;
+        if (length > 8 * 1024 * 1024 - size || position + length + 2 > body.length || body[position + length] !== 13 || body[position + length + 1] !== 10) throw Error("SOURCE_TOO_LARGE");
+        parts.push(body.subarray(position, position + length)); size += length; position += length + 2;
+      }
+      body = new Uint8Array(size); let bodyOffset = 0; for (const part of parts) { body.set(part, bodyOffset); bodyOffset += part.length; }
+    } else if (headers["content-length"] && Number(headers["content-length"]) !== body.length) throw Error("SOURCE_HTTP_INVALID");
     return { bytes: body, mime };
   } finally { try { connection?.close(); } catch { /* already closed */ } }
 }
