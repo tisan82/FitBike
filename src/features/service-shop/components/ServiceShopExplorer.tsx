@@ -26,17 +26,18 @@ function PhoneIcon() { return <svg aria-hidden="true" fill="none" height="16" vi
 
 const ServiceShopCard = memo(function ServiceShopCard({ shop, selected, onSelect }: { shop: ServiceShop; selected: boolean; onSelect(id: number): void }) {
   const { show } = useToast();
+  const phone = typeof shop.phone === "string" ? shop.phone.trim() : "";
   const copyPhone = async () => {
-    if (!shop.phone) return;
+    if (!phone) return;
     try {
       if (!navigator.clipboard) throw new Error("CLIPBOARD_UNAVAILABLE");
-      await navigator.clipboard.writeText(shop.phone);
+      await navigator.clipboard.writeText(phone);
       show("복사 완료", "success");
     } catch { show("복사하지 못했습니다. 다시 시도해 주세요.", "error"); }
   };
   return <article aria-current={selected ? "true" : undefined} className={`flex items-center gap-1 rounded-xl border p-3 ${selected ? "border-primary ring-2 ring-selected-background" : "border-border"}`} id={`service-shop-${shop.serviceShopId}`}>
-    <div className="min-w-0 flex-1"><button className="w-full text-left" onClick={() => onSelect(shop.serviceShopId)} type="button"><strong>{shop.shopName}</strong><span className="mt-1 flex items-start gap-1 text-sm leading-6 text-foreground-secondary"><MapPinIcon /><span>{shop.roadAddress ?? shop.address}</span></span></button>
-      {shop.phone && <div className="flex items-center gap-1 text-sm font-bold text-foreground"><PhoneIcon /><span>{shop.phone}</span><button aria-label={`${shop.shopName} 연락처 복사`} className="flex min-h-11 min-w-11 items-center justify-center text-foreground-secondary" onClick={(event) => { event.stopPropagation(); void copyPhone(); }} type="button"><CopyIcon /></button></div>}
+    <div className="min-w-0 flex-1"><button className="w-full text-left" onClick={() => onSelect(shop.serviceShopId)} type="button"><strong>{shop.shopName}</strong><span className="mt-1 flex items-start gap-1 text-sm leading-6 text-foreground-secondary"><span className="shrink-0 text-[#A1A1AA]"><MapPinIcon /></span><span>{shop.roadAddress ?? shop.address}</span></span></button>
+      {phone && <div className="flex items-center gap-1 text-sm font-bold text-foreground"><span className="shrink-0 text-[#A1A1AA]"><PhoneIcon /></span><span>{phone}</span><button aria-label={`${shop.shopName} 연락처 복사`} className="flex min-h-11 min-w-11 items-center justify-center text-foreground-secondary" onClick={(event) => { event.stopPropagation(); void copyPhone(); }} type="button"><CopyIcon /></button></div>}
       {shop.services.length > 0 && <p className="text-sm text-foreground-secondary">검증 정비: {shop.services.join(", ")}</p>}
     </div>
     <a aria-label={`${shop.shopName} 네이버 지도에서 보기`} className="flex min-h-11 min-w-11 shrink-0 items-center justify-center text-foreground-secondary" href={`https://map.naver.com/p/search/${encodeURIComponent(`${shop.shopName} ${shop.roadAddress ?? shop.address}`)}`} rel="noopener noreferrer" target="_blank"><ChevronRightIcon /></a>

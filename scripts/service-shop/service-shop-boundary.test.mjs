@@ -161,9 +161,10 @@ test("shop cards expose compact independent phone, copy and map actions", async 
 });
 
 test("phone copy uses shared toast and phone is not a direct link", async () => {
-  const [explorer, toast, providers, migration] = await Promise.all([
+  const [explorer, toast, globals, providers, migration] = await Promise.all([
     read("src/features/service-shop/components/ServiceShopExplorer.tsx"),
     read("src/components/ui/ToastProvider.tsx"),
+    read("src/app/globals.css"),
     read("src/app/providers.tsx"),
     read("supabase/migrations/20261204021520_fitbike_service_shop_phone_priority_v1.sql"),
   ]);
@@ -172,10 +173,28 @@ test("phone copy uses shared toast and phone is not a direct link", async () => 
   assert.match(explorer, /show\("복사하지 못했습니다\. 다시 시도해 주세요\.", "error"\)/);
   assert.doesNotMatch(explorer, /href=\{`tel:/);
   assert.match(explorer, /event\.stopPropagation\(\)/);
-  assert.match(toast, /setTimeout\(\(\) => setToast\(null\), 2000\)/);
+  assert.match(toast, /setTimeout\(\(\) => \{ setClosing\(true\)/);
+  assert.match(toast, /1800/);
+  assert.match(toast, /fitbike-toast-in/);
+  assert.match(globals, /prefers-reduced-motion/);
   assert.match(toast, /aria-live="polite"/);
   assert.match(providers, /ToastProvider/);
   assert.match(migration, /nullif\(btrim\(f\.phone\), ''''\) is not null/);
+});
+
+test("service shop phone presentation trims blank values and prevents mobile auto-linking", async () => {
+  const [explorer, page, screen] = await Promise.all([
+    read("src/features/service-shop/components/ServiceShopExplorer.tsx"),
+    read("src/app/shops/page.tsx"),
+    read("docs/02_framework/SCREEN.md"),
+  ]);
+  assert.match(explorer, /typeof shop\.phone === "string" \? shop\.phone\.trim\(\) : ""/);
+  assert.match(explorer, /phone &&/);
+  assert.match(explorer, /shrink-0 text-\[#A1A1AA\]/);
+  assert.match(page, /format-detection/);
+  assert.match(page, /telephone=no/);
+  assert.match(screen, /자동 전화번호 변환/);
+  assert.doesNotMatch(screen, /전화번호는 `tel:` 링크/);
 });
 
 test("idle map movement exposes explicit bounds search", async () => {

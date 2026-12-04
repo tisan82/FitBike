@@ -35,3 +35,11 @@ body {
   font-size: 16px;
   line-height: 1.5;
 }
+
+@keyframes fitbike-toast-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes fitbike-toast-out { from { opacity: 1; transform: translateY(0); } to { opacity: 0; transform: translateY(8px); } }
+.fitbike-toast-in { animation: fitbike-toast-in 180ms ease-out both; }
+.fitbike-toast-out { animation: fitbike-toast-out 200ms ease-in both; }
+@media (prefers-reduced-motion: reduce) {
+  .fitbike-toast-in, .fitbike-toast-out { animation: none; }
+}
