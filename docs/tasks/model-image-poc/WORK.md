@@ -8,10 +8,12 @@ This PoC adds an isolated `bike-model-image-mcp` Edge Function with exactly two 
 
 - Requests require a confirmed Supabase user and the server-controlled `BIKE_MODEL_IMAGE_MCP_OPERATOR_EMAILS` allowlist.
 - The server uses only the service-role client and derives Storage paths from validated model/year/candidate IDs. Callers cannot submit a Storage path.
-- Source acquisition reuses the existing SSRF-safe HTTPS downloader, validates PNG/JPEG/WebP signature, caps the original at 8 MiB, decodes pixels, computes SHA-256, and verifies Storage read-back identity.
+- Source acquisition uses an isolated local downloader and raster inspector (no import from the existing content MCP), validates HTTPS/SSRF-safe DNS, PNG/JPEG/WebP signature, caps the original at 8 MiB, decodes pixels, computes SHA-256, and verifies Storage read-back identity.
 - `operation_id` is idempotent for the exact same input and rejects conflicting reuse. Receipts are private JSON objects; no original source bytes are transformed or AI-generated.
+- Active brand/model/year relationships are checked; `02_bike_model.model_image_url` must be NULL/blank, while `10_bike_model_year_image` remains an auxiliary duplicate check. Existing same-path/same-SHA objects are reused, different-SHA objects are rejected, and receipt uncertainty is reported as `UNKNOWN` rather than `NOT_ATTEMPTED`.
+- MCP supports `initialize`, `notifications/initialized`, request IDs, top-level image content blocks, bounded PREVIEW/ORIGINAL payloads, and alpha-channel metadata. Configure a confirmed Supabase operator email in `BIKE_MODEL_IMAGE_MCP_OPERATOR_EMAILS`, deploy the Edge Function separately, then connect the MCP endpoint with a bearer token for ChatGPT validation.
 - The migration is a draft only. It defines a private `bike-model-staging` bucket and is not applied, pushed, reset, or deployed.
 
 ## Validation
 
-The targeted boundary test checks tool isolation, authentication/Storage fencing, model-year validation, source integrity checks, idempotency, and bucket limits. Live authenticated MCP, Storage, and ChatGPT image-block E2E remain unverified by design.
+The targeted boundary and mock runtime tests check tool isolation, authentication/Storage fencing, model-year validation, source integrity checks, idempotency, partial-save recovery, conflict handling, image content blocks, and bucket limits. Live authenticated MCP, Storage, deployment, and ChatGPT image-block E2E remain unverified by design.

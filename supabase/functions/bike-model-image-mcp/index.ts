@@ -1,7 +1,7 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.117.2";
-import { downloadSource, sourceUrl, verifySourceSignature } from "../content-pipeline-source-stage/source.ts";
-import { probeRaster } from "../content-pipeline-visual-mcp/inspection.ts";
+import { downloadSource, sourceUrl, verifySourceSignature } from "./source.ts";
+import { probeRaster } from "./inspection.ts";
 
 const url = Deno.env.get("SUPABASE_URL")!;
 const bucket = "bike-model-staging";
@@ -32,27 +32,43 @@ function validateCommon(a: Args) {
 
 async function modelContext(modelId: number, yearId: number) {
   const [{ data: model, error: modelError }, { data: year, error: yearError }] = await Promise.all([
-    sb.from("02_bike_model").select("bike_model_id,brand_id,is_active").eq("bike_model_id", modelId).maybeSingle(),
+    sb.from("02_bike_model").select("bike_model_id,brand_id,is_active,model_image_url").eq("bike_model_id", modelId).maybeSingle(),
     sb.from("03_bike_model_year").select("bike_model_year_id,bike_model_id,is_active").eq("bike_model_year_id", yearId).maybeSingle(),
   ]);
-  if (modelError || yearError || !model || !year || model.is_active !== true || year.is_active !== true || Number(year.bike_model_id) !== modelId) throw new Error("MODEL_YEAR_NOT_FOUND_OR_MISMATCH");
+  const { data: brand, error: brandError } = model ? await sb.from("01_brand").select("brand_id,is_active").eq("brand_id", model.brand_id).maybeSingle() : { data: null, error: null };
+  if (modelError || yearError || brandError || !model || !year || !brand || model.is_active !== true || brand.is_active !== true || year.is_active !== true || Number(year.bike_model_id) !== modelId || Number(model.brand_id) !== Number(brand.brand_id)) throw new Error("MODEL_YEAR_NOT_FOUND_OR_MISMATCH");
+  if (typeof model.model_image_url === "string" && model.model_image_url.trim()) throw new Error("MODEL_IMAGE_ALREADY_REGISTERED");
   return { model, year };
 }
 
 async function readReceipt(operationId: string) {
   const result = await sb.storage.from(bucket).download(`receipts/${operationId}.json`);
-  if (result.error || !result.data) return null;
+  if (result.error) {
+    if (String(result.error.statusCode) === "404" || /not found|does not exist/i.test(result.error.message)) return null;
+    throw new Error("RECEIPT_STORAGE_READ_FAILED");
+  }
+  if (!result.data) throw new Error("RECEIPT_STORAGE_READ_FAILED");
   return JSON.parse(await result.data.text()) as Receipt & { input_signature: string };
+}
+
+async function readStored(path: string) {
+  const result = await sb.storage.from(bucket).download(path);
+  if (result.error) {
+    if (String(result.error.statusCode) === "404" || /not found|does not exist/i.test(result.error.message)) return null;
+    throw new Error("STORAGE_OBJECT_READ_FAILED");
+  }
+  if (!result.data) throw new Error("STORAGE_OBJECT_READ_FAILED");
+  return new Uint8Array(await result.data.arrayBuffer());
 }
 
 async function saveSource(a: Args) {
   validateCommon(a);
   const operationId = a.operation_id as string;
-  const inputSignature = JSON.stringify(a, Object.keys(a).sort());
+  const normalized = { operation_id: operationId, bike_model_id: Number(a.bike_model_id), bike_model_year_id: Number(a.bike_model_year_id), source_page_url: sourceUrl(a.source_page_url).href, source_image_url: sourceUrl(a.source_image_url).href, source_owner: String(a.source_owner).trim(), expected_source_sha256: String(a.expected_source_sha256).toLowerCase(), candidate_no: Number(a.candidate_no) };
+  const inputSignature = JSON.stringify(normalized);
   const previous = await readReceipt(operationId);
   if (previous) { if (previous.input_signature !== inputSignature) throw new Error("OPERATION_INPUT_CONFLICT"); return previous; }
   await modelContext(a.bike_model_id as number, a.bike_model_year_id as number);
-  sourceUrl(a.source_page_url);
   const { data: existingImages, error: existingImageError } = await sb.from("10_bike_model_year_image").select("image_id").eq("bike_model_id", a.bike_model_id as number).eq("bike_model_year_id", a.bike_model_year_id as number).eq("is_active", true).limit(1);
   if (existingImageError) throw new Error("EXISTING_IMAGE_CHECK_FAILED");
   if (existingImages?.length) throw new Error("MODEL_IMAGE_ALREADY_REGISTERED");
@@ -65,16 +81,26 @@ async function saveSource(a: Args) {
   if (sourceSha !== String(a.expected_source_sha256).toLowerCase()) throw new Error("SOURCE_SHA256_MISMATCH");
   const raster = probeRaster(downloaded.bytes);
   const path = `model-${a.bike_model_id}/year-${a.bike_model_year_id}/candidate-${a.candidate_no}/original.${ext}`;
-  const upload = await sb.storage.from(bucket).upload(path, downloaded.bytes, { contentType: mime, upsert: false });
-  if (upload.error) throw new Error("STORAGE_UPLOAD_FAILED");
-  const readback = await sb.storage.from(bucket).download(path);
-  if (readback.error || !readback.data) throw new Error("STORAGE_READBACK_FAILED");
-  const storedBytes = new Uint8Array(await readback.data.arrayBuffer());
+  let storedBytes = await readStored(path);
+  if (storedBytes) {
+    if (await digest(storedBytes) !== sourceSha) throw new Error("STORAGE_PATH_CONFLICT");
+  } else {
+    const upload = await sb.storage.from(bucket).upload(path, downloaded.bytes, { contentType: mime, upsert: false });
+    if (upload.error) {
+      storedBytes = await readStored(path);
+      if (!storedBytes) throw new Error("STORAGE_UPLOAD_OUTCOME_UNKNOWN");
+      if (await digest(storedBytes) !== sourceSha) throw new Error("STORAGE_PATH_CONFLICT");
+    } else storedBytes = downloaded.bytes;
+  }
   const storedSha = await digest(storedBytes);
   if (storedSha !== sourceSha) throw new Error("STORAGE_SHA256_MISMATCH");
   const receipt: Receipt = { operation_id: operationId, input_signature: inputSignature, storage_path: path, source_sha256: sourceSha, stored_sha256: storedSha, mime_type: mime, byte_size: downloaded.bytes.length, width: raster.width, height: raster.height, decode_status: "PASS", storage_readback_status: "PASS", source_page_url: String(a.source_page_url), source_image_url: downloaded.finalUrl, source_owner: String(a.source_owner).trim(), model_id: a.bike_model_id as number, model_year_id: a.bike_model_year_id as number, candidate_no: a.candidate_no as number };
   const receiptUpload = await sb.storage.from(bucket).upload(`receipts/${operationId}.json`, new TextEncoder().encode(JSON.stringify(receipt)), { contentType: "application/json", upsert: false });
-  if (receiptUpload.error) throw new Error("RECEIPT_WRITE_FAILED");
+  if (receiptUpload.error) {
+    const recovered = await readReceipt(operationId);
+    if (recovered) { if (recovered.input_signature !== inputSignature) throw new Error("OPERATION_INPUT_CONFLICT"); return recovered; }
+    throw new Error("RECEIPT_WRITE_OUTCOME_UNKNOWN");
+  }
   return receipt;
 }
 
@@ -87,19 +113,23 @@ async function inspectImage(a: Args) {
   const bytes = new Uint8Array(await result.data.arrayBuffer());
   if (await digest(bytes) !== receipt.stored_sha256) throw new Error("STORAGE_SHA256_MISMATCH");
   const raster = probeRaster(bytes);
-  const metadata = { operation_id: receipt.operation_id, storage_path: receipt.storage_path, source_sha256: receipt.source_sha256, stored_sha256: receipt.stored_sha256, mime_type: receipt.mime_type, byte_size: receipt.byte_size, width: raster.width, height: raster.height, alpha_channel: "UNOBSERVED", decode_status: "PASS" };
+  const metadata = { operation_id: receipt.operation_id, storage_path: receipt.storage_path, source_sha256: receipt.source_sha256, stored_sha256: receipt.stored_sha256, mime_type: receipt.mime_type, byte_size: receipt.byte_size, width: raster.width, height: raster.height, alpha_channel: raster.alphaChannel, decode_status: "PASS" };
   if (a.view === "METADATA") return metadata;
   const image = a.view === "PREVIEW" ? raster.preview : bytes;
+  if (image.length > (a.view === "PREVIEW" ? 1048576 : 4194304)) throw new Error("MCP_IMAGE_RESPONSE_TOO_LARGE");
   return { ...metadata, image: { type: "image", mimeType: a.view === "PREVIEW" ? "image/png" : receipt.mime_type, data: encode(image) } };
 }
 
 Deno.serve(async (req) => {
+  let activeRequestId: string | number | null = null;
   try {
     await auth(req);
     if (req.method !== "POST") return json({ error: "METHOD_NOT_ALLOWED" }, 405);
     const body = await req.json() as { jsonrpc?: string; id?: string | number; method?: string; params?: { name?: string; arguments?: Args } };
+    activeRequestId = body.id ?? null;
     if (body.jsonrpc !== "2.0") return json({ jsonrpc: "2.0", id: body.id ?? null, error: { code: -32600, message: "Invalid JSON-RPC" } }, 400);
     if (body.method === "initialize") return json({ jsonrpc: "2.0", id: body.id ?? null, result: { protocolVersion: "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "FitBike_Model_Image", version: "0.1.0" } } });
+    if (body.method === "notifications/initialized") return new Response(null, { status: 204 });
     if (body.method === "tools/list") return json({ jsonrpc: "2.0", id: body.id ?? null, result: { tools: [{ name: "save_source_image", description: "Download, verify and preserve one official model source image in private staging storage.", inputSchema: { type: "object", properties: { operation_id: { type: "string" }, bike_model_id: { type: "integer" }, bike_model_year_id: { type: "integer" }, source_page_url: { type: "string", format: "uri" }, source_image_url: { type: "string", format: "uri" }, source_owner: { type: "string" }, expected_source_sha256: { type: "string", pattern: "^[a-f0-9]{64}$" }, candidate_no: { type: "integer", minimum: 1, maximum: 99 } }, required: ["operation_id", "bike_model_id", "bike_model_year_id", "source_page_url", "source_image_url", "source_owner", "expected_source_sha256", "candidate_no"], additionalProperties: false } }, { name: "inspect_model_image", description: "Read back one saved model image and return metadata or an actual image content block.", inputSchema: { type: "object", properties: { operation_id: { type: "string" }, expected_sha256: { type: "string", pattern: "^[a-f0-9]{64}$" }, view: { type: "string", enum: ["PREVIEW", "ORIGINAL", "METADATA"] } }, required: ["operation_id", "expected_sha256", "view"], additionalProperties: false } }] } });
     if (body.method !== "tools/call") return json({ jsonrpc: "2.0", id: body.id ?? null, error: { code: -32601, message: "Method not found" } }, 404);
     const name = body.params?.name, args = body.params?.arguments ?? {};
@@ -114,6 +144,7 @@ Deno.serve(async (req) => {
   } catch (error) {
     const message = error instanceof Error ? error.message : "MCP_OPERATION_FAILED";
     const status = message.includes("AUTHENTICATION") || message.includes("ACCESS") ? 401 : 200;
-    return json({ jsonrpc: "2.0", id: null, result: { isError: true, content: [{ type: "text", text: JSON.stringify({ code: message, mutationOutcome: "NOT_ATTEMPTED" }) }] } }, status);
+    const mutationOutcome = /OUTCOME_UNKNOWN|PATH_CONFLICT|SHA256_MISMATCH|READ_FAILED|UPLOAD_FAILED/.test(message) ? "UNKNOWN" : "NOT_ATTEMPTED";
+    return json({ jsonrpc: "2.0", id: activeRequestId, result: { isError: true, content: [{ type: "text", text: JSON.stringify({ code: message, mutationOutcome }) }] } }, status);
   }
 });

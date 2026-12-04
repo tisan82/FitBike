@@ -16,6 +16,9 @@ test("model image PoC exposes only the two dedicated tools", async () => {
 
 test("model source intake validates IDs, official HTTPS source, MIME, size, SHA and readback", async () => {
   const source = await read("supabase/functions/bike-model-image-mcp/index.ts");
+  assert.doesNotMatch(source, /content-pipeline-source-stage|content-pipeline-visual-mcp/);
+  assert.match(source, /\.\/source\.ts/);
+  assert.match(source, /\.\/inspection\.ts/);
   assert.match(source, /MODEL_YEAR_NOT_FOUND_OR_MISMATCH/);
   assert.match(source, /downloadSource\(a\.source_image_url\)/);
   assert.match(source, /verifySourceSignature/);
@@ -24,14 +27,24 @@ test("model source intake validates IDs, official HTTPS source, MIME, size, SHA 
   assert.match(source, /STORAGE_SHA256_MISMATCH/);
   assert.match(source, /OPERATION_INPUT_CONFLICT/);
   assert.match(source, /MODEL_IMAGE_ALREADY_REGISTERED/);
+  assert.match(source, /model_image_url/);
+  assert.match(source, /STORAGE_PATH_CONFLICT/);
+  assert.match(source, /RECEIPT_WRITE_OUTCOME_UNKNOWN/);
+  assert.match(source, /mutationOutcome/);
   assert.match(source, /content\.push\(image\)/);
+  assert.match(source, /notifications\/initialized/);
+  assert.match(source, /MCP_IMAGE_RESPONSE_TOO_LARGE/);
+  assert.match(source, /alphaChannel/);
 });
 
 test("model image migration is private and supports only bounded raster formats", async () => {
   const migration = await read("supabase/migrations/20261204090000_fitbike_model_image_poc.sql");
   assert.match(migration, /bike-model-staging/);
-  assert.match(migration, /public = false/);
+  assert.match(migration, /public is distinct from false/);
   assert.match(migration, /8388608/);
-  assert.match(migration, /image\/png.*image\/jpeg.*image\/webp/);
+  assert.match(migration, /image\/png.*image\/jpeg.*image\/webp.*application\/json/);
+  assert.match(migration, /migration aborted/);
+  assert.match(migration, /on conflict \(id\) do nothing/);
+  assert.doesNotMatch(migration, /do update/);
   assert.equal(createHash("md5").update(migration).digest("hex").length, 32);
 });
