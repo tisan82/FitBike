@@ -1,6 +1,7 @@
 "use client";
 
 import { memo, useCallback, useEffect, useRef, useState } from "react";
+import { useToast } from "@/components/ui/ToastProvider";
 import { ServiceShopMap, type Bounds, type MapFocus } from "@/features/service-shop/components/ServiceShopMap";
 import { ServiceShopErrorBoundary } from "@/features/service-shop/components/ServiceShopErrorBoundary";
 import { ServiceShopRegionPicker } from "@/features/service-shop/components/ServiceShopRegionPicker";
@@ -20,22 +21,24 @@ type Attempt = { condition: SearchCondition; page: number; append: boolean };
 
 function CopyIcon() { return <svg aria-hidden="true" fill="none" height="18" viewBox="0 0 24 24" width="18"><rect height="13" rx="2" stroke="currentColor" strokeWidth="2" width="13" x="8" y="8"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2" stroke="currentColor" strokeWidth="2"/></svg>; }
 function ChevronRightIcon() { return <svg aria-hidden="true" fill="none" height="20" viewBox="0 0 24 24" width="20"><path d="m9 18 6-6-6-6" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2"/></svg>; }
+function MapPinIcon() { return <svg aria-hidden="true" fill="none" height="16" viewBox="0 0 24 24" width="16"><path d="M12 21s7-6.1 7-12a7 7 0 1 0-14 0c0 5.9 7 12 7 12Z" stroke="currentColor" strokeWidth="1.8"/><circle cx="12" cy="9" r="2.2" stroke="currentColor" strokeWidth="1.8"/></svg>; }
+function PhoneIcon() { return <svg aria-hidden="true" fill="none" height="16" viewBox="0 0 24 24" width="16"><path d="M6.6 3.5 9.4 3l1.8 4.4-1.8 1.5a14 14 0 0 0 5.7 5.7l1.5-1.8 4.4 1.8-.5 2.8c-.2 1.1-1.2 1.9-2.3 1.8C10.9 18.5 5.5 13.1 4.8 5.8c-.1-1.1.7-2.1 1.8-2.3Z" stroke="currentColor" strokeWidth="1.7"/></svg>; }
 
 const ServiceShopCard = memo(function ServiceShopCard({ shop, selected, onSelect }: { shop: ServiceShop; selected: boolean; onSelect(id: number): void }) {
-  const [copyState, setCopyState] = useState<"idle" | "success" | "error">("idle");
+  const { show } = useToast();
+  const phone = typeof shop.phone === "string" ? shop.phone.trim() : "";
   const copyPhone = async () => {
-    if (!shop.phone) return;
+    if (!phone) return;
     try {
       if (!navigator.clipboard) throw new Error("CLIPBOARD_UNAVAILABLE");
-      await navigator.clipboard.writeText(shop.phone);
-      setCopyState("success");
-    } catch { setCopyState("error"); }
+      await navigator.clipboard.writeText(phone);
+      show("복사 완료", "success");
+    } catch { show("복사하지 못했습니다. 다시 시도해 주세요.", "error"); }
   };
   return <article aria-current={selected ? "true" : undefined} className={`flex items-center gap-1 rounded-xl border p-3 ${selected ? "border-primary ring-2 ring-selected-background" : "border-border"}`} id={`service-shop-${shop.serviceShopId}`}>
-    <div className="min-w-0 flex-1"><button className="w-full text-left" onClick={() => onSelect(shop.serviceShopId)} type="button"><strong>{shop.shopName}</strong><span className="block text-sm leading-6 text-foreground-secondary">{shop.roadAddress ?? shop.address}</span></button>
-      {shop.phone && <div className="flex items-center"><a className="inline-flex min-h-11 items-center text-sm font-bold text-primary" href={`tel:${shop.phone}`}>{shop.phone}</a><button aria-label={`${shop.shopName} 연락처 복사`} className="flex min-h-11 min-w-11 items-center justify-center text-foreground-secondary" onClick={() => void copyPhone()} type="button"><CopyIcon /></button></div>}
+    <div className="min-w-0 flex-1"><button className="w-full text-left" onClick={() => onSelect(shop.serviceShopId)} type="button"><strong>{shop.shopName}</strong><span className="mt-1 flex items-start gap-1 text-sm leading-6 text-foreground-secondary"><span className="shrink-0 text-[#A1A1AA]"><MapPinIcon /></span><span>{shop.roadAddress ?? shop.address}</span></span></button>
+      {phone && <div className="flex items-center gap-1 text-sm font-bold text-foreground"><span className="shrink-0 text-[#A1A1AA]"><PhoneIcon /></span><span>{phone}</span><button aria-label={`${shop.shopName} 연락처 복사`} className="flex min-h-11 min-w-11 items-center justify-center text-foreground-secondary" onClick={(event) => { event.stopPropagation(); void copyPhone(); }} type="button"><CopyIcon /></button></div>}
       {shop.services.length > 0 && <p className="text-sm text-foreground-secondary">검증 정비: {shop.services.join(", ")}</p>}
-      <p aria-live="polite" className="text-xs text-foreground-secondary">{copyState === "success" ? "연락처를 복사했습니다." : copyState === "error" ? "연락처를 복사하지 못했습니다." : ""}</p>
     </div>
     <a aria-label={`${shop.shopName} 네이버 지도에서 보기`} className="flex min-h-11 min-w-11 shrink-0 items-center justify-center text-foreground-secondary" href={`https://map.naver.com/p/search/${encodeURIComponent(`${shop.shopName} ${shop.roadAddress ?? shop.address}`)}`} rel="noopener noreferrer" target="_blank"><ChevronRightIcon /></a>
   </article>;
