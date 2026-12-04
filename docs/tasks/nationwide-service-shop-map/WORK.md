@@ -89,3 +89,9 @@
 - The exact Production migration sources were recovered from migration history and synchronized locally: `20261202060355_fitbike_publish_imported_service_shops_20261202.sql` (MD5 `a6e84dc2e741746370073f1aaef3d470`) and `20261203085450_fitbike_service_region_category_counts_v1.sql` (MD5 `f162eac3ff366dbe9c837a017352f1ed`).
 - Region counts use a separate 10-minute API and a shared client memory/in-flight cache that starts on the first picker open. Failure hides counts without blocking category selection; zero remains visible. Nationwide is summed only from a complete active 1Depth set.
 - Counts render for nationwide, root, root-total, child, and third-depth choices. Recent choices remain capped at five and omit the current selection from the rendered section.
+
+## Service shop UX V1.5
+
+- Added a shared `ToastProvider` through the existing app provider tree. Service-shop phone-copy success/failure uses one 2-second, `aria-live` Toast and no longer changes card height or scroll position.
+- The service-shop card keeps name/address selection and Naver chevron behavior, adds MapPin/Phone visual cues, renders phone as text, removes `tel:` navigation, and keeps the copy button at a 44px target with propagation stopped.
+- Synchronized the exact deployed phone-priority migration `20261204021520_fitbike_service_shop_phone_priority_v1.sql` (MD5 `9a916ec06f8e638f520279e68ad34a27`). No DB execution, repair, reset, push, or data mutation was performed.

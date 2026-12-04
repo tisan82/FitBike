@@ -76,6 +76,7 @@ test("reconciled Production migrations retain their exact checksums", async () =
   const migrations = [
     ["supabase/migrations/20261202060355_fitbike_publish_imported_service_shops_20261202.sql", "a6e84dc2e741746370073f1aaef3d470"],
     ["supabase/migrations/20261203085450_fitbike_service_region_category_counts_v1.sql", "f162eac3ff366dbe9c837a017352f1ed"],
+    ["supabase/migrations/20261204021520_fitbike_service_shop_phone_priority_v1.sql", "9a916ec06f8e638f520279e68ad34a27"],
   ];
   for (const [path, checksum] of migrations) {
     const sql = await read(path);
@@ -148,15 +149,33 @@ test("pagination deduplicates requests and clipboard failures are handled", asyn
   assert.match(explorer, /inFlightKey\.current === key/);
   assert.match(explorer, /data\.items\.filter/);
   assert.match(explorer, /await navigator\.clipboard\.writeText/);
-  assert.match(explorer, /catch \{ setCopyState\("error"\); \}/);
+  assert.match(explorer, /show\("복사하지 못했습니다\. 다시 시도해 주세요\.", "error"\)/);
 });
 
 test("shop cards expose compact independent phone, copy and map actions", async () => {
   const explorer = await read("src/features/service-shop/components/ServiceShopExplorer.tsx");
-  assert.match(explorer, /href=\{`tel:\$\{shop\.phone\}`\}/);
+  assert.doesNotMatch(explorer, /href=\{`tel:\$\{shop\.phone\}`\}/);
   assert.match(explorer, /연락처 복사/);
   assert.match(explorer, /네이버 지도에서 보기/);
   assert.doesNotMatch(explorer, /직선거리|>전화<|>연락처 복사<|네이버 지도에서 보기<\/a>/);
+});
+
+test("phone copy uses shared toast and phone is not a direct link", async () => {
+  const [explorer, toast, providers, migration] = await Promise.all([
+    read("src/features/service-shop/components/ServiceShopExplorer.tsx"),
+    read("src/components/ui/ToastProvider.tsx"),
+    read("src/app/providers.tsx"),
+    read("supabase/migrations/20261204021520_fitbike_service_shop_phone_priority_v1.sql"),
+  ]);
+  assert.match(explorer, /useToast/);
+  assert.match(explorer, /show\("복사 완료", "success"\)/);
+  assert.match(explorer, /show\("복사하지 못했습니다\. 다시 시도해 주세요\.", "error"\)/);
+  assert.doesNotMatch(explorer, /href=\{`tel:/);
+  assert.match(explorer, /event\.stopPropagation\(\)/);
+  assert.match(toast, /setTimeout\(\(\) => setToast\(null\), 2000\)/);
+  assert.match(toast, /aria-live="polite"/);
+  assert.match(providers, /ToastProvider/);
+  assert.match(migration, /nullif\(btrim\(f\.phone\), ''''\) is not null/);
 });
 
 test("idle map movement exposes explicit bounds search", async () => {

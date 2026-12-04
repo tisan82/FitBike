@@ -308,3 +308,5 @@ Worker identity comes from authenticated MCP user, not submitted tool arguments.
 `nearby` is accepted only through `POST /api/v1/service-shops` with a JSON request body. Coordinates must not be appended to a URL, persisted, or emitted to analytics/logging; the response uses `Cache-Control: no-store`.
 
 All search modes require the deployed V1/V2 RPCs. On RPC failure return HTTP 503 instead of silently returning a truncated direct-table fallback. V1 delegates to V2. Public visibility remains governed by deployed RLS.
+
+`service_shop_search_v2` keeps the existing filters, pagination, totals, and API envelope. Its deployed ordering prioritizes rows with a non-blank phone (`NULLIF(BTRIM(phone), '') IS NOT NULL`) before the existing nearby-distance/name/id ordering. The change is represented by an exact-source migration and must not be reimplemented as frontend sorting.
