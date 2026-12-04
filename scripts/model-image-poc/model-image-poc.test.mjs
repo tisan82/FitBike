@@ -30,11 +30,24 @@ test("model source intake validates IDs, official HTTPS source, MIME, size, SHA 
   assert.match(source, /model_image_url/);
   assert.match(source, /STORAGE_PATH_CONFLICT/);
   assert.match(source, /RECEIPT_WRITE_OUTCOME_UNKNOWN/);
+  assert.match(source, /RECEIPT_ORIGINAL_MISSING/);
+  assert.match(source, /validateReceipt/);
+  assert.match(source, /storedBytes = await readStored\(path\)/);
+  assert.doesNotMatch(source, /else storedBytes = downloaded\.bytes/);
   assert.match(source, /mutationOutcome/);
   assert.match(source, /content\.push\(image\)/);
   assert.match(source, /notifications\/initialized/);
   assert.match(source, /MCP_IMAGE_RESPONSE_TOO_LARGE/);
   assert.match(source, /alphaChannel/);
+});
+
+test("dedicated downloader pins the validated address and aborts oversized streams", async () => {
+  const source = await read("supabase/functions/bike-model-image-mcp/source.ts");
+  assert.match(source, /Deno\.connect\(\{ hostname: address, port: 443 \}\)/);
+  assert.match(source, /Deno\.startTls/);
+  assert.match(source, /SOURCE_TOO_LARGE/);
+  assert.match(source, /8 \* 1024 \* 1024 \+ 1/);
+  assert.match(source, /sourceUrl\(new URL\(response\.location, current\)\.href\)/);
 });
 
 test("model image migration is private and supports only bounded raster formats", async () => {

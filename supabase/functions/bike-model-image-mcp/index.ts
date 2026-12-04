@@ -61,13 +61,21 @@ async function readStored(path: string) {
   return new Uint8Array(await result.data.arrayBuffer());
 }
 
+async function validateReceipt(receipt: Receipt) {
+  const bytes = await readStored(receipt.storage_path);
+  if (!bytes) throw new Error("RECEIPT_ORIGINAL_MISSING");
+  const actual = await digest(bytes);
+  if (actual !== receipt.stored_sha256 || actual !== receipt.source_sha256) throw new Error("RECEIPT_ORIGINAL_MISMATCH");
+  return receipt;
+}
+
 async function saveSource(a: Args) {
   validateCommon(a);
   const operationId = a.operation_id as string;
   const normalized = { operation_id: operationId, bike_model_id: Number(a.bike_model_id), bike_model_year_id: Number(a.bike_model_year_id), source_page_url: sourceUrl(a.source_page_url).href, source_image_url: sourceUrl(a.source_image_url).href, source_owner: String(a.source_owner).trim(), expected_source_sha256: String(a.expected_source_sha256).toLowerCase(), candidate_no: Number(a.candidate_no) };
   const inputSignature = JSON.stringify(normalized);
   const previous = await readReceipt(operationId);
-  if (previous) { if (previous.input_signature !== inputSignature) throw new Error("OPERATION_INPUT_CONFLICT"); return previous; }
+  if (previous) { if (previous.input_signature !== inputSignature) throw new Error("OPERATION_INPUT_CONFLICT"); return validateReceipt(previous); }
   await modelContext(a.bike_model_id as number, a.bike_model_year_id as number);
   const { data: existingImages, error: existingImageError } = await sb.from("10_bike_model_year_image").select("image_id").eq("bike_model_id", a.bike_model_id as number).eq("bike_model_year_id", a.bike_model_year_id as number).eq("is_active", true).limit(1);
   if (existingImageError) throw new Error("EXISTING_IMAGE_CHECK_FAILED");
@@ -90,7 +98,10 @@ async function saveSource(a: Args) {
       storedBytes = await readStored(path);
       if (!storedBytes) throw new Error("STORAGE_UPLOAD_OUTCOME_UNKNOWN");
       if (await digest(storedBytes) !== sourceSha) throw new Error("STORAGE_PATH_CONFLICT");
-    } else storedBytes = downloaded.bytes;
+    } else {
+      storedBytes = await readStored(path);
+      if (!storedBytes) throw new Error("STORAGE_READBACK_FAILED");
+    }
   }
   const storedSha = await digest(storedBytes);
   if (storedSha !== sourceSha) throw new Error("STORAGE_SHA256_MISMATCH");
@@ -98,7 +109,7 @@ async function saveSource(a: Args) {
   const receiptUpload = await sb.storage.from(bucket).upload(`receipts/${operationId}.json`, new TextEncoder().encode(JSON.stringify(receipt)), { contentType: "application/json", upsert: false });
   if (receiptUpload.error) {
     const recovered = await readReceipt(operationId);
-    if (recovered) { if (recovered.input_signature !== inputSignature) throw new Error("OPERATION_INPUT_CONFLICT"); return recovered; }
+    if (recovered) { if (recovered.input_signature !== inputSignature) throw new Error("OPERATION_INPUT_CONFLICT"); return validateReceipt(recovered); }
     throw new Error("RECEIPT_WRITE_OUTCOME_UNKNOWN");
   }
   return receipt;
