@@ -82,3 +82,10 @@
 - Card UI: removed FO distance and three large action buttons. Phone is a `tel:` link with an independent 44px copy-icon target; a 44px chevron opens the existing Naver map URL. Clipboard feedback remains.
 - Region counts: no reviewed all-category aggregate RPC exists in the repository, so the V1.2 category cache remains unchanged and counts remain optional/unrendered. No SQL, migration, RPC, RLS, or Production data change was made.
 - Validation: targeted ESLint, `tsc --noEmit`, and 14 service-shop boundary tests pass. A real Naver SDK browser session is still required to validate rendering, focus and recovery visually.
+
+## Region category counts and migration reconciliation V1.4
+
+- Production already contains `get_service_region_category_counts_v1()` as a `STABLE SECURITY INVOKER` RPC with PUBLIC revoked and anon/authenticated execution granted. This task does not apply, repair, or rerun database migrations.
+- The exact Production migration sources were recovered from migration history and synchronized locally: `20261202060355_fitbike_publish_imported_service_shops_20261202.sql` (MD5 `a6e84dc2e741746370073f1aaef3d470`) and `20261203085450_fitbike_service_region_category_counts_v1.sql` (MD5 `f162eac3ff366dbe9c837a017352f1ed`).
+- Region counts use a separate 10-minute API and a shared client memory/in-flight cache that starts on the first picker open. Failure hides counts without blocking category selection; zero remains visible. Nationwide is summed only from a complete active 1Depth set.
+- Counts render for nationwide, root, root-total, child, and third-depth choices. Recent choices remain capped at five and omit the current selection from the rendered section.

@@ -1,5 +1,5 @@
 import { createServerSupabaseClient } from "@/lib/supabase/server";
-import type { ServiceRegionCategory, ServiceShop, ServiceShopRegions, ServiceShopSearchResponse, ServiceType } from "@/features/service-shop/types/service-shop.types";
+import type { ServiceRegionCategory, ServiceRegionCategoryCount, ServiceShop, ServiceShopRegions, ServiceShopSearchResponse, ServiceType } from "@/features/service-shop/types/service-shop.types";
 
 export type ServiceShopSearchInput = { mode: "region" | "nearby" | "search" | "bounds"; categoryId?: number; sido?: string; sigungu?: string; subdistrict?: string; dong?: string; q?: string; lat?: number; lng?: number; radiusKm?: number; south?: number; west?: number; north?: number; east?: number; page: number; limit: number };
 type ShopRow = { service_shop_id: number; shop_name: string; address: string; road_address: string | null; latitude: number | null; longitude: number | null; phone: string | null; sido_name: string | null; sigungu_name: string | null; subdistrict_name: string | null; dong_name: string | null; services?: ServiceType[] | null; distance_km?: number | null };
@@ -43,6 +43,21 @@ export async function getAllActiveServiceRegionCategories(): Promise<ServiceRegi
   return rows
     .filter(hasActiveAncestry)
     .map((row) => ({ categoryId: Number(row.category_id), parentCategoryId: row.parent_category_id === null ? null : Number(row.parent_category_id), depth: row.depth as 1 | 2 | 3, categoryName: row.category_name, displayOrder: row.display_order }));
+}
+
+function toSafeInteger(value: unknown, minimum: number) {
+  const parsed = typeof value === "number" ? value : Number(value);
+  if (!Number.isSafeInteger(parsed) || parsed < minimum) throw new Error("INVALID_SERVICE_REGION_CATEGORY_COUNT");
+  return parsed;
+}
+
+export async function getServiceRegionCategoryCounts(): Promise<ServiceRegionCategoryCount[]> {
+  const { data, error } = await createServerSupabaseClient().rpc("get_service_region_category_counts_v1");
+  if (error) throw error;
+  return ((data ?? []) as Array<{ category_id: unknown; shop_count: unknown }>).map((row) => ({
+    categoryId: toSafeInteger(row.category_id, 1),
+    shopCount: toSafeInteger(row.shop_count, 0),
+  }));
 }
 
 export async function getPublishedServiceShopRegions(input: Omit<ServiceShopSearchInput, "mode" | "page" | "limit">): Promise<ServiceShopRegions> {
