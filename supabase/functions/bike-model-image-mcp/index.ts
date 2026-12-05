@@ -70,6 +70,7 @@ async function readStored(path: string) {
 }
 
 async function validateReceipt(receipt: Receipt) {
+  if (!uuid(receipt.operation_id) || !text(receipt.storage_path) || !sha(receipt.source_sha256) || !sha(receipt.stored_sha256) || receipt.source_sha256 !== receipt.stored_sha256) throw new Error("RECEIPT_INVALID");
   const bytes = await readStored(receipt.storage_path);
   if (!bytes) throw new Error("RECEIPT_ORIGINAL_MISSING");
   const actual = await digest(bytes);
@@ -126,19 +127,23 @@ async function saveSource(a: Args) {
 async function inspectImage(a: Args) {
   if (!uuid(a.operation_id) || !sha(a.expected_sha256) || !["PREVIEW", "ORIGINAL", "METADATA"].includes(String(a.view)) || ![undefined, "SOURCE", "PROCESSED"].includes(a.image_target as string | undefined)) throw new Error("INVALID_ARGUMENTS");
   const sourceReceipt = await readReceipt(a.operation_id as string);
-  if (!sourceReceipt || sourceReceipt.source_sha256 !== String(a.expected_sha256).toLowerCase()) throw new Error("RECEIPT_OR_SHA256_MISMATCH");
+  if (!sourceReceipt || sourceReceipt.operation_id !== a.operation_id) throw new Error("RECEIPT_OR_SHA256_MISMATCH");
+  await validateReceipt(sourceReceipt);
   let receipt: Receipt & Record<string, unknown> = sourceReceipt;
   if (a.image_target === "PROCESSED") {
     if (a.profile !== "FITBIKE_MODEL_MAIN_V1" || a.processing_version !== "V1") throw new Error("PROCESSING_PROFILE_REQUIRED");
     const processingPath = `model-${sourceReceipt.model_id}/year-${sourceReceipt.model_year_id}/candidate-${sourceReceipt.candidate_no}/processed/FITBIKE_MODEL_MAIN_V1/V1/processing-receipt.json`;
     const processingBytes = await readStored(processingPath); if (!processingBytes) throw new Error("PROCESSING_RECEIPT_NOT_FOUND");
     receipt = JSON.parse(new TextDecoder().decode(processingBytes));
+    if (receipt.operation_id !== sourceReceipt.operation_id || receipt.source_sha256 !== sourceReceipt.source_sha256 || receipt.profile !== "FITBIKE_MODEL_MAIN_V1" || receipt.processing_version !== "V1" || receipt.processed_storage_path !== processingPath.replace(/processing-receipt\.json$/, "processed.png") || !sha(receipt.processed_sha256 as string)) throw new Error("PROCESSING_RECEIPT_INVALID");
+    if (String(a.expected_sha256).toLowerCase() !== String(receipt.processed_sha256).toLowerCase()) throw new Error("RECEIPT_OR_SHA256_MISMATCH");
     const output = await readStored(String(receipt.processed_storage_path)); if (!output || await digest(output) !== receipt.processed_sha256) throw new Error("PROCESSED_READBACK_MISMATCH");
-  }
+  } else if (String(a.expected_sha256).toLowerCase() !== sourceReceipt.source_sha256) throw new Error("RECEIPT_OR_SHA256_MISMATCH");
   const result = await sb.storage.from(bucket).download(a.image_target === "PROCESSED" ? String(receipt.processed_storage_path) : receipt.storage_path);
   if (result.error || !result.data) throw new Error("STORAGE_READ_FAILED");
   const bytes = new Uint8Array(await result.data.arrayBuffer());
-  if (await digest(bytes) !== receipt.stored_sha256) throw new Error("STORAGE_SHA256_MISMATCH");
+  const expectedStoredSha = a.image_target === "PROCESSED" ? String(receipt.processed_sha256) : receipt.stored_sha256;
+  if (await digest(bytes) !== expectedStoredSha) throw new Error("STORAGE_SHA256_MISMATCH");
   const raster = probeRaster(bytes);
   const metadata = { operation_id: receipt.operation_id, image_target: a.image_target === "PROCESSED" ? "PROCESSED" : "SOURCE", storage_path: a.image_target === "PROCESSED" ? receipt.processed_storage_path : receipt.storage_path, source_sha256: sourceReceipt.source_sha256, stored_sha256: a.image_target === "PROCESSED" ? receipt.processed_sha256 : receipt.stored_sha256, mime_type: receipt.mime_type, byte_size: bytes.length, width: raster.width, height: raster.height, alpha_channel: raster.alphaChannel, decode_status: "PASS" };
   if (a.view === "METADATA") return metadata;
@@ -158,7 +163,7 @@ async function processImage(a: Args) {
   const inputSignature = JSON.stringify({ operation_id: sourceReceipt.operation_id, expected_source_sha256: sourceReceipt.source_sha256, profile: "FITBIKE_MODEL_MAIN_V1", processing_version: "V1", background_mode: mode });
   const receiptPath = processedPath.replace(/processed\.png$/, "processing-receipt.json");
   const existing = await readStored(receiptPath);
-  if (existing) { const previous = JSON.parse(new TextDecoder().decode(existing)) as ProcessingReceipt; if (previous.input_signature !== inputSignature) throw new Error("PROCESSING_INPUT_CONFLICT"); const output = await readStored(processedPath); if (!output || await digest(output) !== previous.processed_sha256) throw new Error("PROCESSED_READBACK_MISMATCH"); return previous; }
+  if (existing) { const previous = JSON.parse(new TextDecoder().decode(existing)) as ProcessingReceipt; if (previous.input_signature !== inputSignature) throw new Error("PROCESSING_INPUT_CONFLICT"); if (previous.operation_id !== sourceReceipt.operation_id || previous.source_sha256 !== sourceReceipt.source_sha256 || previous.processed_storage_path !== processedPath || previous.profile !== "FITBIKE_MODEL_MAIN_V1" || previous.processing_version !== "V1" || !sha(previous.processed_sha256)) throw new Error("PROCESSING_RECEIPT_INVALID"); const output = await readStored(processedPath); if (!output || await digest(output) !== previous.processed_sha256) throw new Error("PROCESSED_READBACK_MISMATCH"); return previous; }
   const sourceBytes = await readStored(sourceReceipt.storage_path); if (!sourceBytes) throw new Error("SOURCE_ORIGINAL_MISSING");
   const result = processModelImage(sourceBytes, mode);
   const processedSha = await digest(result.bytes);

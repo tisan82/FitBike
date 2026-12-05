@@ -20,3 +20,9 @@ This PoC adds an isolated `bike-model-image-mcp` Edge Function with exactly two 
 ## Validation
 
 The targeted boundary and mock runtime tests check tool isolation, authentication/Storage fencing, model-year validation, source integrity checks, idempotency, partial-save recovery, conflict handling, image content blocks, and bucket limits. Live authenticated MCP, Storage, deployment, and ChatGPT image-block E2E remain unverified by design.
+
+## V0.5.2 integration review
+
+- Fixed PROCESSED inspection to validate the processing receipt and `processed_sha256`; SOURCE and PROCESSED now use their respective stored hashes.
+- Added operation/profile/source linkage checks for processing receipt reuse and source receipt read-back validation.
+- Targeted Node tests, ESLint, TypeScript, and diff checks pass. Deno and Supabase Edge Runtime are not installed locally, so ImageMagick WASM execution, output PNG measurements, Storage, and live MCP E2E remain unverified. No deployment or source-image re-download was performed.
