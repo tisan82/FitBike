@@ -62,6 +62,7 @@ test("processing implementation keeps source and processed storage identities se
   assert.match(source, /PRESERVE_ALPHA/);
   assert.match(source, /BACKGROUND_REMOVAL_REQUIRED/);
   assert.match(source, /SIZE_WARNING/);
+});
 
 test("dedicated downloader pins the validated address and aborts oversized streams", async () => {
   const source = await read("supabase/functions/bike-model-image-mcp/source.ts");
