@@ -49,7 +49,19 @@ test("model source intake validates IDs, official HTTPS source, MIME, size, SHA 
   assert.match(source, /OPERATOR_CONFIGURATION_REQUIRED/);
   assert.match(source, /await auth\(req\)/);
   assert.match(source, /INVALID_ACCESS_TOKEN" \? 401/);
+  assert.match(source, /process_model_image/);
+  assert.match(source, /FITBIKE_MODEL_MAIN_V1/);
+  assert.match(source, /PROCESSED_READBACK_MISMATCH/);
+  assert.match(source, /semantic_qa_status: "REVIEW_REQUIRED"/);
 });
+
+test("processing implementation keeps source and processed storage identities separate", async () => {
+  const source = await read("supabase/functions/bike-model-image-mcp/processing.ts");
+  assert.match(source, /556, 263/);
+  assert.match(source, /MagickFormat\.Png/);
+  assert.match(source, /PRESERVE_ALPHA/);
+  assert.match(source, /BACKGROUND_REMOVAL_REQUIRED/);
+  assert.match(source, /SIZE_WARNING/);
 
 test("dedicated downloader pins the validated address and aborts oversized streams", async () => {
   const source = await read("supabase/functions/bike-model-image-mcp/source.ts");

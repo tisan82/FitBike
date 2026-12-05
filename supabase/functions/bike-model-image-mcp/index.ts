@@ -2,6 +2,7 @@ import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.117.2";
 import { downloadSource, sourceUrl, verifySourceSignature } from "./source.ts";
 import { probeRaster } from "./inspection.ts";
+import { processModelImage } from "./processing.ts";
 
 const url = Deno.env.get("SUPABASE_URL")!;
 const bucket = "bike-model-staging";
@@ -21,6 +22,7 @@ const encode = (bytes: Uint8Array) => { let value = ""; const chunk = 0x8000; fo
 const mimeExt = (mime: string) => ({ "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp" } as Record<string, string>)[mime];
 type Args = Record<string, unknown>;
 type Receipt = { operation_id: string; input_signature: string; storage_path: string; source_sha256: string; stored_sha256: string; mime_type: string; byte_size: number; width: number; height: number; decode_status: "PASS"; storage_readback_status: "PASS"; source_page_url: string; source_image_url: string; source_owner: string; model_id: number; model_year_id: number; candidate_no: number };
+type ProcessingReceipt = Record<string, unknown> & { operation_id: string; input_signature: string; processed_storage_path: string; processed_sha256: string; source_sha256: string };
 
 async function auth(req: Request) {
   const token = req.headers.get("authorization")?.match(/^Bearer (.+)$/i)?.[1];
@@ -122,19 +124,53 @@ async function saveSource(a: Args) {
 }
 
 async function inspectImage(a: Args) {
-  if (!uuid(a.operation_id) || !sha(a.expected_sha256) || !["PREVIEW", "ORIGINAL", "METADATA"].includes(String(a.view))) throw new Error("INVALID_ARGUMENTS");
-  const receipt = await readReceipt(a.operation_id as string);
-  if (!receipt || receipt.source_sha256 !== String(a.expected_sha256).toLowerCase()) throw new Error("RECEIPT_OR_SHA256_MISMATCH");
-  const result = await sb.storage.from(bucket).download(receipt.storage_path);
+  if (!uuid(a.operation_id) || !sha(a.expected_sha256) || !["PREVIEW", "ORIGINAL", "METADATA"].includes(String(a.view)) || ![undefined, "SOURCE", "PROCESSED"].includes(a.image_target as string | undefined)) throw new Error("INVALID_ARGUMENTS");
+  const sourceReceipt = await readReceipt(a.operation_id as string);
+  if (!sourceReceipt || sourceReceipt.source_sha256 !== String(a.expected_sha256).toLowerCase()) throw new Error("RECEIPT_OR_SHA256_MISMATCH");
+  let receipt: Receipt & Record<string, unknown> = sourceReceipt;
+  if (a.image_target === "PROCESSED") {
+    if (a.profile !== "FITBIKE_MODEL_MAIN_V1" || a.processing_version !== "V1") throw new Error("PROCESSING_PROFILE_REQUIRED");
+    const processingPath = `model-${sourceReceipt.model_id}/year-${sourceReceipt.model_year_id}/candidate-${sourceReceipt.candidate_no}/processed/FITBIKE_MODEL_MAIN_V1/V1/processing-receipt.json`;
+    const processingBytes = await readStored(processingPath); if (!processingBytes) throw new Error("PROCESSING_RECEIPT_NOT_FOUND");
+    receipt = JSON.parse(new TextDecoder().decode(processingBytes));
+    const output = await readStored(String(receipt.processed_storage_path)); if (!output || await digest(output) !== receipt.processed_sha256) throw new Error("PROCESSED_READBACK_MISMATCH");
+  }
+  const result = await sb.storage.from(bucket).download(a.image_target === "PROCESSED" ? String(receipt.processed_storage_path) : receipt.storage_path);
   if (result.error || !result.data) throw new Error("STORAGE_READ_FAILED");
   const bytes = new Uint8Array(await result.data.arrayBuffer());
   if (await digest(bytes) !== receipt.stored_sha256) throw new Error("STORAGE_SHA256_MISMATCH");
   const raster = probeRaster(bytes);
-  const metadata = { operation_id: receipt.operation_id, storage_path: receipt.storage_path, source_sha256: receipt.source_sha256, stored_sha256: receipt.stored_sha256, mime_type: receipt.mime_type, byte_size: receipt.byte_size, width: raster.width, height: raster.height, alpha_channel: raster.alphaChannel, decode_status: "PASS" };
+  const metadata = { operation_id: receipt.operation_id, image_target: a.image_target === "PROCESSED" ? "PROCESSED" : "SOURCE", storage_path: a.image_target === "PROCESSED" ? receipt.processed_storage_path : receipt.storage_path, source_sha256: sourceReceipt.source_sha256, stored_sha256: a.image_target === "PROCESSED" ? receipt.processed_sha256 : receipt.stored_sha256, mime_type: receipt.mime_type, byte_size: bytes.length, width: raster.width, height: raster.height, alpha_channel: raster.alphaChannel, decode_status: "PASS" };
   if (a.view === "METADATA") return metadata;
   const image = a.view === "PREVIEW" ? raster.preview : bytes;
   if (image.length > (a.view === "PREVIEW" ? 1048576 : 4194304)) throw new Error("MCP_IMAGE_RESPONSE_TOO_LARGE");
-  return { ...metadata, image: { type: "image", mimeType: a.view === "PREVIEW" ? "image/png" : receipt.mime_type, data: encode(image) } };
+  return { ...metadata, image: { type: "image", mimeType: a.view === "PREVIEW" ? "image/png" : String(receipt.mime_type), data: encode(image) } };
+}
+
+async function processImage(a: Args) {
+  if (!uuid(a.operation_id) || !sha(a.expected_source_sha256) || a.profile !== "FITBIKE_MODEL_MAIN_V1" || a.processing_version !== "V1" || (a.background_mode !== undefined && !["PRESERVE_ALPHA", "REMOVE_BACKGROUND"].includes(String(a.background_mode)))) throw new Error("INVALID_PROCESSING_ARGUMENTS");
+  const sourceReceipt = await readReceipt(a.operation_id as string);
+  if (!sourceReceipt || sourceReceipt.source_sha256 !== String(a.expected_source_sha256).toLowerCase()) throw new Error("SOURCE_RECEIPT_OR_SHA256_MISMATCH");
+  await validateReceipt(sourceReceipt);
+  await modelContext(sourceReceipt.model_id, sourceReceipt.model_year_id);
+  const mode = (a.background_mode as "PRESERVE_ALPHA" | "REMOVE_BACKGROUND" | undefined) ?? "PRESERVE_ALPHA";
+  const processedPath = `model-${sourceReceipt.model_id}/year-${sourceReceipt.model_year_id}/candidate-${sourceReceipt.candidate_no}/processed/FITBIKE_MODEL_MAIN_V1/V1/processed.png`;
+  const inputSignature = JSON.stringify({ operation_id: sourceReceipt.operation_id, expected_source_sha256: sourceReceipt.source_sha256, profile: "FITBIKE_MODEL_MAIN_V1", processing_version: "V1", background_mode: mode });
+  const receiptPath = processedPath.replace(/processed\.png$/, "processing-receipt.json");
+  const existing = await readStored(receiptPath);
+  if (existing) { const previous = JSON.parse(new TextDecoder().decode(existing)) as ProcessingReceipt; if (previous.input_signature !== inputSignature) throw new Error("PROCESSING_INPUT_CONFLICT"); const output = await readStored(processedPath); if (!output || await digest(output) !== previous.processed_sha256) throw new Error("PROCESSED_READBACK_MISMATCH"); return previous; }
+  const sourceBytes = await readStored(sourceReceipt.storage_path); if (!sourceBytes) throw new Error("SOURCE_ORIGINAL_MISSING");
+  const result = processModelImage(sourceBytes, mode);
+  const processedSha = await digest(result.bytes);
+  const existingOutput = await readStored(processedPath);
+  if (existingOutput && await digest(existingOutput) !== processedSha) throw new Error("PROCESSED_PATH_CONFLICT");
+  if (!existingOutput) { const upload = await sb.storage.from(bucket).upload(processedPath, result.bytes, { contentType: "image/png", upsert: false }); if (upload.error) throw new Error("PROCESSED_UPLOAD_OUTCOME_UNKNOWN"); }
+  const readback = await readStored(processedPath); if (!readback || await digest(readback) !== processedSha) throw new Error("PROCESSED_READBACK_MISMATCH");
+  const receipt: ProcessingReceipt = { operation_id: sourceReceipt.operation_id, bike_model_id: sourceReceipt.model_id, bike_model_year_id: sourceReceipt.model_year_id, candidate_no: sourceReceipt.candidate_no, processing_version: "V1", profile: "FITBIKE_MODEL_MAIN_V1", background_mode: mode, input_signature: inputSignature, source_storage_path: sourceReceipt.storage_path, source_sha256: sourceReceipt.source_sha256, processed_storage_path: processedPath, processed_sha256: processedSha, source_width: result.sourceBoundingBox.width, source_height: result.sourceBoundingBox.height, processed_width: result.width, processed_height: result.height, processed_byte_size: readback.length, mime_type: "image/png", alpha_channel: result.alphaChannel, transparent_pixel_ratio: result.transparentPixelRatio, source_bounding_box: result.sourceBoundingBox, processed_bounding_box: result.processedBoundingBox, full_alpha_bounding_box: result.fullAlphaBoundingBox, resize_scale: result.resizeScale, placement_offset: result.placementOffset, decode_status: "PASS", storage_readback_status: "PASS", receipt_readback_status: "PASS", size_status: result.bytes.length <= 160000 ? "PASS" : "SIZE_WARNING", technical_qa_status: "PASS", semantic_qa_status: "REVIEW_REQUIRED", warnings: result.warnings, processed_at: new Date().toISOString() };
+  const receiptBytes = new TextEncoder().encode(JSON.stringify(receipt)); const receiptUpload = await sb.storage.from(bucket).upload(receiptPath, receiptBytes, { contentType: "application/json", upsert: false }); if (receiptUpload.error) throw new Error("PROCESSING_RECEIPT_WRITE_OUTCOME_UNKNOWN");
+  const receiptReadback = await readStored(receiptPath); if (!receiptReadback) throw new Error("PROCESSING_RECEIPT_READBACK_MISMATCH");
+  const receiptCheck = JSON.parse(new TextDecoder().decode(receiptReadback)) as ProcessingReceipt; if (receiptCheck.input_signature !== inputSignature || receiptCheck.processed_sha256 !== processedSha) throw new Error("PROCESSING_RECEIPT_READBACK_MISMATCH");
+  return receipt;
 }
 
 Deno.serve(async (req) => {
@@ -155,10 +191,10 @@ Deno.serve(async (req) => {
     if (body.jsonrpc !== "2.0") return json({ jsonrpc: "2.0", id: body.id ?? null, error: { code: -32600, message: "Invalid JSON-RPC" } }, 400);
     if (body.method === "initialize") return json({ jsonrpc: "2.0", id: body.id ?? null, result: { protocolVersion: "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "FitBike_Model_Image", version: "0.4.1" } } });
     if (body.method === "notifications/initialized") return new Response(null, { status: 204 });
-    if (body.method === "tools/list") return json({ jsonrpc: "2.0", id: body.id ?? null, result: { tools: [{ name: "save_source_image", description: "Download, verify and preserve one official model source image in private staging storage.", securitySchemes: oauthSecurity, _meta: { securitySchemes: oauthSecurity }, inputSchema: { type: "object", properties: { operation_id: { type: "string" }, bike_model_id: { type: "integer" }, bike_model_year_id: { type: "integer" }, source_page_url: { type: "string", format: "uri" }, source_image_url: { type: "string", format: "uri" }, source_owner: { type: "string" }, expected_source_sha256: { type: "string", pattern: "^[a-f0-9]{64}$" }, candidate_no: { type: "integer", minimum: 1, maximum: 99 } }, required: ["operation_id", "bike_model_id", "bike_model_year_id", "source_page_url", "source_image_url", "source_owner", "expected_source_sha256", "candidate_no"], additionalProperties: false } }, { name: "inspect_model_image", description: "Read back one saved model image and return metadata or an actual image content block.", securitySchemes: oauthSecurity, _meta: { securitySchemes: oauthSecurity }, inputSchema: { type: "object", properties: { operation_id: { type: "string" }, expected_sha256: { type: "string", pattern: "^[a-f0-9]{64}$" }, view: { type: "string", enum: ["PREVIEW", "ORIGINAL", "METADATA"] } }, required: ["operation_id", "expected_sha256", "view"], additionalProperties: false } }] } });
+    if (body.method === "tools/list") return json({ jsonrpc: "2.0", id: body.id ?? null, result: { tools: [{ name: "save_source_image", description: "Download, verify and preserve one official model source image in private staging storage.", securitySchemes: oauthSecurity, _meta: { securitySchemes: oauthSecurity }, inputSchema: { type: "object", properties: { operation_id: { type: "string" }, bike_model_id: { type: "integer" }, bike_model_year_id: { type: "integer" }, source_page_url: { type: "string", format: "uri" }, source_image_url: { type: "string", format: "uri" }, source_owner: { type: "string" }, expected_source_sha256: { type: "string", pattern: "^[a-f0-9]{64}$" }, candidate_no: { type: "integer", minimum: 1, maximum: 99 } }, required: ["operation_id", "bike_model_id", "bike_model_year_id", "source_page_url", "source_image_url", "source_owner", "expected_source_sha256", "candidate_no"], additionalProperties: false } }, { name: "inspect_model_image", description: "Read back one saved model image and return metadata or an actual image content block.", securitySchemes: oauthSecurity, _meta: { securitySchemes: oauthSecurity }, inputSchema: { type: "object", properties: { operation_id: { type: "string" }, expected_sha256: { type: "string", pattern: "^[a-f0-9]{64}$" }, view: { type: "string", enum: ["PREVIEW", "ORIGINAL", "METADATA"] }, image_target: { type: "string", enum: ["SOURCE", "PROCESSED"] }, profile: { type: "string", enum: ["FITBIKE_MODEL_MAIN_V1"] }, processing_version: { type: "string", enum: ["V1"] } }, required: ["operation_id", "expected_sha256", "view"], additionalProperties: false } }, { name: "process_model_image", description: "Process one verified model source into the FITBIKE_MODEL_MAIN_V1 PNG profile and return a processing receipt.", securitySchemes: oauthSecurity, _meta: { securitySchemes: oauthSecurity }, inputSchema: { type: "object", properties: { operation_id: { type: "string" }, expected_source_sha256: { type: "string", pattern: "^[a-f0-9]{64}$" }, profile: { type: "string", const: "FITBIKE_MODEL_MAIN_V1" }, processing_version: { type: "string", const: "V1" }, background_mode: { type: "string", enum: ["PRESERVE_ALPHA", "REMOVE_BACKGROUND"] } }, required: ["operation_id", "expected_source_sha256", "profile", "processing_version"], additionalProperties: false } }] } });
     if (body.method !== "tools/call") return json({ jsonrpc: "2.0", id: body.id ?? null, error: { code: -32601, message: "Method not found" } }, 404);
     const name = body.params?.name, args = body.params?.arguments ?? {};
-    const result = name === "save_source_image" ? await saveSource(args) : name === "inspect_model_image" ? await inspectImage(args) : (() => { throw new Error("UNKNOWN_TOOL"); })();
+    const result = name === "save_source_image" ? await saveSource(args) : name === "inspect_model_image" ? await inspectImage(args) : name === "process_model_image" ? await processImage(args) : (() => { throw new Error("UNKNOWN_TOOL"); })();
     const payload = result as Record<string, unknown>;
     const image = payload.image as { type: "image"; mimeType: string; data: string } | undefined;
     const metadata = { ...payload };
