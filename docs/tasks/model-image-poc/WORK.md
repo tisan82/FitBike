@@ -26,3 +26,7 @@ The targeted boundary and mock runtime tests check tool isolation, authenticatio
 - Fixed PROCESSED inspection to validate the processing receipt and `processed_sha256`; SOURCE and PROCESSED now use their respective stored hashes.
 - Added operation/profile/source linkage checks for processing receipt reuse and source receipt read-back validation.
 - Targeted Node tests, ESLint, TypeScript, and diff checks pass. Deno and Supabase Edge Runtime are not installed locally, so ImageMagick WASM execution, output PNG measurements, Storage, and live MCP E2E remain unverified. No deployment or source-image re-download was performed.
+
+
+### V0.5.3 direct pixel placement
+Remove MagickGeometry/extent from processing; area-average premultiplied RGBA, place on fixed transparent canvas, encode PNG with native deflate, validate decoded bounds. Runtime failure reproduced on V0.5.2: negative height is not allowed. Runtime verification pending deployment; no DB migration.

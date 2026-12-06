@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { computeLayout, measureRgba } from "../../supabase/functions/bike-model-image-mcp/pixel-geometry.mjs";
+import { computeLayout, measureRgba, renderCanvas } from "../../supabase/functions/bike-model-image-mcp/pixel-geometry.mjs";
 
 function fixture(width, height, x, y, boxWidth, boxHeight, alpha = 255) {
   const rgba = new Uint8Array(width * height * 4);
@@ -44,4 +44,20 @@ test("layout never upscales and respects standard canvas/core limits", () => {
   assert.equal(measured.fullAlphaBoundingBox.height, 230);
   assert.ok(measured.fullAlphaBoundingBox.x >= 0 && measured.fullAlphaBoundingBox.x + measured.fullAlphaBoundingBox.width <= 556);
   assert.ok(measured.fullAlphaBoundingBox.y >= 0 && measured.fullAlphaBoundingBox.y + measured.fullAlphaBoundingBox.height <= 263);
+});
+
+test("direct RGBA placement preserves negative-offset sources and minimum margins",()=>{
+  const pixels=fixture(1505,923,130,118,1240,781);
+  const result=renderCanvas(pixels,1505,923);
+  const f=result.metrics.fullAlphaBoundingBox;
+  assert.equal(result.canvas.length,556*263*4);
+  assert.ok(f.x>=6&&f.y>=6&&f.x+f.width<=550&&f.y+f.height<=257);
+  assert.ok(f.width<=356&&f.height<=235);
+  assert.equal(f.y+f.height,247);
+});
+test("direct placement preserves small subject without upscale",()=>{
+  const r=renderCanvas(fixture(100,100,40,50,20,30),100,100);
+  assert.equal(r.scale,1);
+  assert.equal(r.metrics.coreBoundingBox.width,20);
+  assert.equal(r.metrics.coreBoundingBox.height,30);
 });

@@ -165,7 +165,7 @@ async function processImage(a: Args) {
   const existing = await readStored(receiptPath);
   if (existing) { const previous = JSON.parse(new TextDecoder().decode(existing)) as ProcessingReceipt; if (previous.input_signature !== inputSignature) throw new Error("PROCESSING_INPUT_CONFLICT"); if (previous.operation_id !== sourceReceipt.operation_id || previous.source_sha256 !== sourceReceipt.source_sha256 || previous.processed_storage_path !== processedPath || previous.profile !== "FITBIKE_MODEL_MAIN_V1" || previous.processing_version !== "V1" || !sha(previous.processed_sha256)) throw new Error("PROCESSING_RECEIPT_INVALID"); const output = await readStored(processedPath); if (!output || await digest(output) !== previous.processed_sha256) throw new Error("PROCESSED_READBACK_MISMATCH"); return previous; }
   const sourceBytes = await readStored(sourceReceipt.storage_path); if (!sourceBytes) throw new Error("SOURCE_ORIGINAL_MISSING");
-  const result = processModelImage(sourceBytes, mode);
+  const result = await processModelImage(sourceBytes, mode);
   const processedSha = await digest(result.bytes);
   const existingOutput = await readStored(processedPath);
   if (existingOutput && await digest(existingOutput) !== processedSha) throw new Error("PROCESSED_PATH_CONFLICT");
