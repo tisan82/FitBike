@@ -33,3 +33,7 @@ Remove MagickGeometry/extent from processing; area-average premultiplied RGBA, p
 
 ### V0.5.3 regression follow-up
 Updated stale MagickFormat.Png source assertion, corrected serverInfo version, separated PNG encoder into a testable module and added CRC/zlib/RGBA roundtrip tests. Added full nontransparent pixel and alpha comparison after ImageMagick decode. Test execution and deployment verification pending; no schema or storage changes.
+
+
+### V0.6.0 / V2 foreground preprocessing
+V1 stored outputs and input signatures remain unchanged. V2 supports conservative border-connected uniform color removal, explicit operator vehicle region for transparent input (requires empty perimeter), retained pixel equality, audit counts and review warnings. No generative processing, no automatic removal of attribution/watermarks, no complex background support. Enclosed background and shadows may remain. 8 synthetic assertions executed in JS; Node/Deno full regression and actual source QA pending. No production deployment or migration.
