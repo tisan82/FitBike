@@ -5,10 +5,11 @@ import test from "node:test";
 
 const read = (path) => readFile(new URL(`../../${path}`, import.meta.url), "utf8");
 
-test("model image PoC exposes only the two dedicated tools", async () => {
+test("model image PoC exposes the three dedicated tools", async () => {
   const source = await read("supabase/functions/bike-model-image-mcp/index.ts");
   assert.match(source, /save_source_image/);
   assert.match(source, /inspect_model_image/);
+  assert.match(source, /process_model_image/);
   assert.match(source, /BIKE_MODEL_IMAGE_MCP_OPERATOR_EMAILS/);
   assert.match(source, /SUPABASE_SERVICE_ROLE_KEY/);
   assert.match(source, /bike-model-staging/);
@@ -58,7 +59,9 @@ test("model source intake validates IDs, official HTTPS source, MIME, size, SHA 
 test("processing implementation keeps source and processed storage identities separate", async () => {
   const source = await read("supabase/functions/bike-model-image-mcp/processing.ts");
   assert.match(source, /556, 263/);
-  assert.match(source, /MagickFormat\.Png/);
+  assert.match(source, /await encodePng\(layout\.canvas, 556, 263\)/);
+  assert.doesNotMatch(source, /MagickGeometry|\.extent\(/);
+  assert.match(source, /OUTPUT_PIXEL_ROUNDTRIP_MISMATCH/);
   assert.match(source, /PRESERVE_ALPHA/);
   assert.match(source, /BACKGROUND_REMOVAL_REQUIRED/);
   assert.match(source, /SIZE_WARNING/);

@@ -30,3 +30,6 @@ The targeted boundary and mock runtime tests check tool isolation, authenticatio
 
 ### V0.5.3 direct pixel placement
 Remove MagickGeometry/extent from processing; area-average premultiplied RGBA, place on fixed transparent canvas, encode PNG with native deflate, validate decoded bounds. Runtime failure reproduced on V0.5.2: negative height is not allowed. Runtime verification pending deployment; no DB migration.
+
+### V0.5.3 regression follow-up
+Updated stale MagickFormat.Png source assertion, corrected serverInfo version, separated PNG encoder into a testable module and added CRC/zlib/RGBA roundtrip tests. Added full nontransparent pixel and alpha comparison after ImageMagick decode. Test execution and deployment verification pending; no schema or storage changes.

@@ -1,5 +1,6 @@
 import { ImageMagick, initializeImageMagick, MagickFormat } from "npm:@imagemagick/magick-wasm@0.0.42";
 import { renderCanvas, measureRgba } from "./pixel-geometry.mjs";
+import { encodePng } from "./png-encoder.mjs";
 const wasm = await Deno.readFile(new URL("magick.wasm", import.meta.resolve("npm:@imagemagick/magick-wasm@0.0.42")));
 await initializeImageMagick(wasm);
 
@@ -28,6 +29,10 @@ export async function processModelImage(bytes: Uint8Array, backgroundMode: "PRES
     const output = await encodePng(layout.canvas, 556, 263);
     const measuredOutput = ImageMagick.read(output, decoded => {
       const outRgba = decoded.write(rgbaFormat, data => Uint8Array.from(data));
+      if (outRgba.length !== layout.canvas.length) throw Error("OUTPUT_PIXEL_ROUNDTRIP_MISMATCH");
+      for (let i = 0; i < outRgba.length; i += 4) {
+        if (outRgba[i+3] !== layout.canvas[i+3] || (outRgba[i+3] > 0 && (outRgba[i] !== layout.canvas[i] || outRgba[i+1] !== layout.canvas[i+1] || outRgba[i+2] !== layout.canvas[i+2]))) throw Error("OUTPUT_PIXEL_ROUNDTRIP_MISMATCH");
+      }
       return { width: decoded.width, height: decoded.height, ...measureRgba(outRgba, decoded.width, decoded.height) };
     });
     if (measuredOutput.width !== 556 || measuredOutput.height !== 263) throw Error("OUTPUT_VALIDATION_FAILED_DIMENSIONS");
@@ -36,26 +41,4 @@ export async function processModelImage(bytes: Uint8Array, backgroundMode: "PRES
     if (JSON.stringify(measuredOutput.fullAlphaBoundingBox) !== JSON.stringify(layout.metrics.fullAlphaBoundingBox) || JSON.stringify(measuredOutput.coreBoundingBox) !== JSON.stringify(layout.metrics.coreBoundingBox)) throw Error("OUTPUT_PIXEL_ROUNDTRIP_MISMATCH");
     if (output.length > 160000) warnings.push("SIZE_WARNING");
     return { bytes: output, width: measuredOutput.width, height: measuredOutput.height, sourceWidth, sourceHeight, alphaChannel: measuredOutput.alphaChannel, transparentPixelRatio: measuredOutput.transparentPixelRatio, sourceBoundingBox: sourceMetrics.coreBoundingBox, sourceFullAlphaBoundingBox: sourceMetrics.fullAlphaBoundingBox, processedBoundingBox: measuredOutput.coreBoundingBox, fullAlphaBoundingBox: measuredOutput.fullAlphaBoundingBox, resizeScale: layout.scale, placementOffset: { x: layout.offsetX, y: layout.offsetY }, warnings };
-}
-
-function pngChunk(type: string, data: Uint8Array): Uint8Array {
-  const out=new Uint8Array(data.length+12), dv=new DataView(out.buffer);
-  dv.setUint32(0,data.length);
-  out.set(new TextEncoder().encode(type),4); out.set(data,8);
-  let crc=0xffffffff;
-  for(let i=4;i<out.length-4;i++){crc^=out[i];for(let j=0;j<8;j++)crc=(crc>>>1)^((crc&1)?0xedb88320:0);}
-  dv.setUint32(out.length-4,(crc^0xffffffff)>>>0);
-  return out;
-}
-async function encodePng(rgba: Uint8Array, width: number, height: number): Promise<Uint8Array> {
-  const stride=width*4, scan=new Uint8Array((stride+1)*height);
-  for(let y=0;y<height;y++){
-    const row=y*(stride+1); scan[row]=1;
-    for(let x=0;x<stride;x++)scan[row+1+x]=(rgba[y*stride+x]-(x>=4?rgba[y*stride+x-4]:0))&255;
-  }
-  const compressed=new Uint8Array(await new Response(new Blob([scan]).stream().pipeThrough(new CompressionStream("deflate"))).arrayBuffer());
-  const header=new Uint8Array(13), dv=new DataView(header.buffer);
-  dv.setUint32(0,width);dv.setUint32(4,height);header[8]=8;header[9]=6;
-  const parts=[new Uint8Array([137,80,78,71,13,10,26,10]),pngChunk("IHDR",header),pngChunk("IDAT",compressed),pngChunk("IEND",new Uint8Array(0))];
-  const out=new Uint8Array(parts.reduce((n,p)=>n+p.length,0));let off=0;for(const p of parts){out.set(p,off);off+=p.length;}return out;
 }
