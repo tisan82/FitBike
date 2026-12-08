@@ -1,7 +1,8 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.117.2";
 import { downloadSource, sourceUrl, verifySourceSignature } from "./source.ts";
-import { probeRaster } from "./inspection.ts";
+import { probeRaster, validateGeneratedPng } from "./inspection.ts";
+import { targetKey, candidatePath, validateFinalMetrics, verifyImmutable, batchLimit } from "./generated-contract.mjs";
 import { processModelImage } from "./processing.ts";
 
 const url = Deno.env.get("SUPABASE_URL")!;
@@ -183,6 +184,119 @@ async function processImage(a: Args) {
   return receipt;
 }
 
+
+const generatedFileSchema = {type:"object",properties:{download_url:{type:"string",format:"uri",maxLength:4000},file_id:{type:"string",minLength:1,maxLength:200},mime_type:{type:"string",enum:["image/png"]},file_name:{type:"string",maxLength:255}},required:["download_url","file_id"],additionalProperties:false};
+const genIdSchema={type:"integer",minimum:1};
+const genShaSchema={type:"string",pattern:"^[a-f0-9]{64}$"};
+const genTargetProps={bike_model_id:genIdSchema,bike_model_year_id:genIdSchema};
+const genTargetRequired=["bike_model_id","bike_model_year_id"];
+const genCandidateProps={...genTargetProps,candidate_no:{type:"integer",minimum:1,maximum:99}};
+const genCandidateRequired=[...genTargetRequired,"candidate_no"];
+const genReferenceSchema={type:"object",properties:{source_page_url:{type:"string",format:"uri"},source_image_url:{type:"string",format:"uri"},source_owner:{type:"string",maxLength:200},angle:{type:"string",enum:["LEFT","RIGHT","FRONT","REAR","THREE_QUARTER","DETAIL"]},sha256:genShaSchema},required:["source_page_url","source_image_url","source_owner","angle","sha256"],additionalProperties:false};
+const genRefProps={...genTargetProps,reference_revision:genIdSchema,representative_color:{type:"string",maxLength:200},appearance:{type:"string",maxLength:4000},references:{type:"array",minItems:1,maxItems:6,items:genReferenceSchema}};
+const genRefRequired=[...genTargetRequired,"reference_revision","representative_color","appearance","references"];
+const genQaProps={...genCandidateProps,expected_sha256:genShaSchema,decision:{type:"string",enum:["PASS","FAIL"]},evidence:{type:"string",minLength:10,maxLength:4000}};
+const genQaRequired=[...genCandidateRequired,"expected_sha256","decision","evidence"];
+function genObject(properties:Record<string,unknown>,required:string[]){return {type:"object",properties,required,additionalProperties:false};}
+function genBatch(properties:Record<string,unknown>,required:string[]){return genObject({items:{type:"array",minItems:1,maxItems:20,items:genObject(properties,required)}},["items"]);}
+function genTool(name:string,description:string,inputSchema:unknown,file=false){return {name,description,inputSchema,securitySchemes:oauthSecurity,_meta:{securitySchemes:oauthSecurity,...(file?{"openai/fileParams":["file"]}:{})}};}
+const generatedTools=[
+ genTool("save_model_reference_batch","Store immutable reference manifests; reference provenance is operator reported, not automatic image verification.",genBatch(genRefProps,genRefRequired)),
+ genTool("save_generated_model_image","Ingest one final ChatGPT PNG via top-level fileParams. No resizing or editing. Requires exact model/year and reference revision. Stores only private bytes; not semantic QA.",genObject({...genCandidateProps,operation_id:{type:"string",format:"uuid"},reference_revision:genIdSchema,file:generatedFileSchema,expected_sha256:genShaSchema,generation_prompt:{type:"string",maxLength:6000}},[...genCandidateRequired,"operation_id","reference_revision","file","generation_prompt"],),true),
+ genTool("inspect_generated_model_image","Verify stored generated PNG and return metadata or actual pixels.",genObject({...genCandidateProps,expected_sha256:genShaSchema,view:{type:"string",enum:["METADATA","PREVIEW","ORIGINAL"]}},[...genCandidateRequired,"expected_sha256","view"])),
+ genTool("get_model_image_batch_status","Read exact model/year candidate and reference revision status for up to 20 items. No claims or writes.",genBatch({...genCandidateProps,reference_revision:genIdSchema},[...genCandidateRequired,"reference_revision"])),
+ genTool("save_model_image_qa_batch","Record immutable operator semantic QA bound to verified stored candidate SHA. Does not publish.",genBatch(genQaProps,genQaRequired)),
+ genTool("get_model_image_tasks","List active missing-image model masters with latest active year; pagination by model ID. Does not claim work.",genObject({after_model_id:{type:"integer",minimum:0},limit:{type:"integer",minimum:1,maximum:20}},[])),
+];
+function genString(v:unknown,max:number){if(typeof v!=="string"||!v.trim()||v.length>max)throw Error("INVALID_GENERATED_TEXT");return v.trim();}
+function genRevision(v:unknown){if(!Number.isSafeInteger(v)||Number(v)<1||Number(v)>9999)throw Error("INVALID_REFERENCE_REVISION");return Number(v);}
+function genPaths(a:Args){const root=targetKey(a.bike_model_id,a.bike_model_year_id);return {root,candidate:()=>candidatePath(a.bike_model_id,a.bike_model_year_id,a.candidate_no),reference:()=>root+"/references-"+genRevision(a.reference_revision)+".json"};}
+async function genReadJson(path:string){const bytes=await readStored(path);return bytes?JSON.parse(new TextDecoder().decode(bytes)):null;}
+async function genWrite(path:string,bytes:Uint8Array,mime:string){
+ const expected=await digest(bytes);let previous=await readStored(path);
+ if(!previous){await sb.storage.from(bucket).upload(path,bytes,{contentType:mime,upsert:false});previous=await readStored(path);}
+ if(!previous)throw Error("GENERATED_UPLOAD_OUTCOME_UNKNOWN");
+ verifyImmutable(await digest(previous),expected);
+}
+async function genWriteJson(path:string,value:unknown){await genWrite(path,new TextEncoder().encode(JSON.stringify(value)),"application/json");}
+async function genContext(a:Args){
+ const p=genPaths(a);await modelContext(Number(a.bike_model_id),Number(a.bike_model_year_id));
+ const {data,error}=await sb.from("10_bike_model_year_image").select("image_id").eq("bike_model_id",Number(a.bike_model_id)).eq("bike_model_year_id",Number(a.bike_model_year_id)).eq("is_active",true).limit(1);
+ if(error)throw Error("EXISTING_IMAGE_CHECK_FAILED");if(data?.length)throw Error("MODEL_IMAGE_ALREADY_REGISTERED");return p;
+}
+async function genReferences(a:Args){
+ const p=await genContext(a);const refs=batchLimit(a.references);
+ if(refs.length>6)throw Error("INVALID_REFERENCE_COUNT");
+ const references=refs.map((r:Args)=>{if(!r||!sha(r.sha256)||!["LEFT","RIGHT","FRONT","REAR","THREE_QUARTER","DETAIL"].includes(String(r.angle)))throw Error("INVALID_REFERENCE");return {source_page_url:sourceUrl(r.source_page_url).href,source_image_url:sourceUrl(r.source_image_url).href,source_owner:genString(r.source_owner,200),angle:r.angle,sha256:r.sha256};});
+ if(new Set(references.map((r:Args)=>r.sha256)).size!==references.length)throw Error("DUPLICATE_REFERENCE");
+ const record={bike_model_id:a.bike_model_id,bike_model_year_id:a.bike_model_year_id,reference_revision:genRevision(a.reference_revision),representative_color:genString(a.representative_color,200),appearance:genString(a.appearance,4000),references,provenance:"OPERATOR_REPORTED",status:"REFERENCE_READY"};
+ await genWriteJson(p.reference(),record);return record;
+}
+async function genStored(a:Args){
+ const p=genPaths(a);const path=p.candidate();const receipt=await genReadJson(path+"/receipt.json");
+ if(!receipt)return null;
+ if(receipt.bike_model_id!==a.bike_model_id||receipt.bike_model_year_id!==a.bike_model_year_id||receipt.candidate_no!==a.candidate_no||receipt.storage_path!==path+"/generated.png"||!sha(receipt.stored_sha256)||!uuid(receipt.operation_id))throw Error("GENERATED_RECEIPT_INVALID");
+ const bytes=await readStored(receipt.storage_path);if(!bytes||await digest(bytes)!==receipt.stored_sha256)throw Error("GENERATED_READBACK_MISMATCH");
+ return {receipt,bytes,path};
+}
+async function genSave(a:Args){
+ const p=await genContext(a);const path=p.candidate();if(!uuid(a.operation_id)||(a.expected_sha256!==undefined&&!sha(a.expected_sha256)))throw Error("INVALID_GENERATED_ARGUMENTS");
+ const file=a.file as Args;if(!file||typeof file!=="object"||Array.isArray(file)||Object.keys(file).some(k=>!["download_url","file_id","mime_type","file_name"].includes(k)))throw Error("NATIVE_GENERATED_FILE_REQUIRED");
+ const fileId=genString(file.file_id,200);const download=genString(file.download_url,4000);sourceUrl(download);
+ if(file.mime_type!==undefined&&file.mime_type!=="image/png")throw Error("GENERATED_MIME_INVALID");
+ const reference=await genReadJson(p.reference());if(!reference||reference.bike_model_id!==a.bike_model_id||reference.bike_model_year_id!==a.bike_model_year_id||reference.reference_revision!==a.reference_revision)throw Error("REFERENCE_MANIFEST_REQUIRED");
+ const prompt=genString(a.generation_prompt,6000);
+ const binding={operation_id:a.operation_id,bike_model_id:a.bike_model_id,bike_model_year_id:a.bike_model_year_id,candidate_no:a.candidate_no,reference_revision:a.reference_revision,file_id:fileId,generation_prompt:prompt};
+ const signature=JSON.stringify(binding);
+ const previous=await genStored(a);
+ if(previous){if(previous.receipt.input_signature!==signature||(a.expected_sha256&&previous.receipt.stored_sha256!==a.expected_sha256))throw Error("OPERATION_INPUT_CONFLICT");return previous.receipt;}
+ const fetched=await downloadSource(download);if(fetched.mime!=="image/png")throw Error("GENERATED_MIME_INVALID");
+ const bytes=fetched.bytes;const hash=await digest(bytes);if(a.expected_sha256&&a.expected_sha256!==hash)throw Error("GENERATED_SHA256_MISMATCH");
+ const metrics=validateGeneratedPng(bytes);
+ const sizeStatus=validateFinalMetrics(metrics.width,metrics.height,metrics,bytes.length);
+ // Reserve immutable operation and global byte identity before writing candidate.
+ await genWriteJson("generated/operations/"+a.operation_id+".json",{input_signature:signature,stored_sha256:hash,storage_path:path+"/generated.png"});
+ await genWriteJson("generated/sha/"+hash+".json",{storage_path:path+"/generated.png"});
+ await genWrite(path+"/generated.png",bytes,"image/png");
+ const receipt={...binding,input_signature:signature,storage_path:path+"/generated.png",stored_sha256:hash,mime_type:"image/png",byte_size:bytes.length,...metrics,size_status:sizeStatus,technical_qa_status:"PASS",semantic_qa_status:"REVIEW_REQUIRED",production_method:"REFERENCE_BASED_GENERATION",generation_provenance:"OPERATOR_REPORTED",status:"STAGED"};
+ await genWriteJson(path+"/receipt.json",receipt);
+ const verified=await genStored(a);if(!verified)throw Error("GENERATED_RECEIPT_READ_FAILED");return verified.receipt;
+}
+async function genInspect(a:Args){
+ if(!sha(a.expected_sha256)||!["METADATA","PREVIEW","ORIGINAL"].includes(String(a.view)))throw Error("INVALID_GENERATED_ARGUMENTS");
+ const stored=await genStored(a);if(!stored||stored.receipt.stored_sha256!==a.expected_sha256)throw Error("GENERATED_RECEIPT_OR_SHA_MISMATCH");
+ if(a.view==="METADATA")return stored.receipt;
+ const bytes=a.view==="PREVIEW"?probeRaster(stored.bytes).preview:stored.bytes;
+ if(bytes.length>4194304)throw Error("MCP_IMAGE_RESPONSE_TOO_LARGE");
+ return {...stored.receipt,image:{type:"image",mimeType:"image/png",data:encode(bytes)}};
+}
+async function genQA(a:Args){
+ await genContext(a);const stored=await genStored(a);
+ if(!stored||!sha(a.expected_sha256)||stored.receipt.stored_sha256!==a.expected_sha256||!["PASS","FAIL"].includes(String(a.decision)))throw Error("INVALID_GENERATED_QA");
+ if(a.decision==="PASS"&&stored.receipt.size_status!=="PASS")throw Error("GENERATED_SIZE_WARNING_REQUIRES_NEW_CANDIDATE");
+ const evidence=genString(a.evidence,4000);if(evidence.length<10)throw Error("QA_EVIDENCE_REQUIRED");
+ const record={bike_model_id:a.bike_model_id,bike_model_year_id:a.bike_model_year_id,candidate_no:a.candidate_no,stored_sha256:a.expected_sha256,decision:a.decision,evidence,provenance:"OPERATOR_REPORTED",status:a.decision==="PASS"?"READY_FOR_UPLOAD":"QA_FAILED"};
+ await genWriteJson(stored.path+"/qa.json",record);return record;
+}
+async function genStatus(a:Args){
+ const p=genPaths(a);const reference=await genReadJson(p.reference());const stored=await genStored(a);const qa=stored?await genReadJson(stored.path+"/qa.json"):null;
+ if(qa&&(qa.stored_sha256!==stored?.receipt.stored_sha256||qa.bike_model_id!==a.bike_model_id||qa.bike_model_year_id!==a.bike_model_year_id||qa.candidate_no!==a.candidate_no))throw Error("QA_RECEIPT_MISMATCH");
+ return {bike_model_id:a.bike_model_id,bike_model_year_id:a.bike_model_year_id,candidate_no:a.candidate_no,status:qa?.status??(stored?"STAGED":reference?"REFERENCE_READY":"PENDING"),reference,receipt:stored?.receipt??null,qa};
+}
+async function genBatchCall(a:Args,fn:(row:Args)=>Promise<unknown>){
+ const items=batchLimit(a.items);const results=[];for(const row of items){try{results.push({ok:true,result:await fn(row)});}catch(e){results.push({ok:false,bike_model_id:row?.bike_model_id,bike_model_year_id:row?.bike_model_year_id,error:e instanceof Error?e.message:"FAILED"});}}return {results};
+}
+async function genTasks(a:Args){
+ const limit=a.limit??20,after=a.after_model_id??0;if(!Number.isSafeInteger(limit)||Number(limit)<1||Number(limit)>20||!Number.isSafeInteger(after)||Number(after)<0)throw Error("INVALID_TASK_PAGE");
+ const {data,error}=await sb.from("02_bike_model").select("bike_model_id,brand_id,model_name_en,default_category,engine_cc,model_image_url").eq("is_active",true).or("model_image_url.is.null,model_image_url.eq.").gt("bike_model_id",Number(after)).order("bike_model_id").limit(Number(limit));
+ if(error)throw Error("TASK_QUERY_FAILED");
+ const items=[];for(const m of data??[]){const {data:y,error:ye}=await sb.from("03_bike_model_year").select("bike_model_year_id,start_year,end_year,market_code,category_override,engine_cc_override").eq("bike_model_id",m.bike_model_id).eq("is_active",true).order("start_year",{ascending:false,nullsFirst:false}).order("bike_model_year_id",{ascending:false}).limit(1).maybeSingle();if(ye)throw Error("TASK_YEAR_QUERY_FAILED");if(!y)continue;const {data:brand,error:be}=await sb.from("01_brand").select("brand_en,is_active").eq("brand_id",m.brand_id).maybeSingle();if(be)throw Error("TASK_BRAND_QUERY_FAILED");if(!brand?.is_active)continue;items.push({...m,...y,brand:brand.brand_en,category:y.category_override??m.default_category,cc:y.engine_cc_override??m.engine_cc});}
+ return {items,next_after_model_id:data?.length?data[data.length-1].bike_model_id:null,exhausted:(data?.length??0)<Number(limit)};
+}
+async function generatedCall(name:string|undefined,a:Args){
+ switch(name){case "save_model_reference_batch":return genBatchCall(a,genReferences);case "save_generated_model_image":return genSave(a);case "inspect_generated_model_image":return genInspect(a);case "get_model_image_batch_status":return genBatchCall(a,genStatus);case "save_model_image_qa_batch":return genBatchCall(a,genQA);case "get_model_image_tasks":return genTasks(a);default:throw Error("UNKNOWN_TOOL");}
+}
+
 Deno.serve(async (req) => {
   let activeRequestId: string | number | null = null;
   try {
@@ -199,12 +313,12 @@ Deno.serve(async (req) => {
     const body = await req.json() as { jsonrpc?: string; id?: string | number; method?: string; params?: { name?: string; arguments?: Args } };
     activeRequestId = body.id ?? null;
     if (body.jsonrpc !== "2.0") return json({ jsonrpc: "2.0", id: body.id ?? null, error: { code: -32600, message: "Invalid JSON-RPC" } }, 400);
-    if (body.method === "initialize") return json({ jsonrpc: "2.0", id: body.id ?? null, result: { protocolVersion: "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "FitBike_Model_Image", version: "0.6.0" } } });
+    if (body.method === "initialize") return json({ jsonrpc: "2.0", id: body.id ?? null, result: { protocolVersion: "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "FitBike_Model_Image", version: "0.7.0" } } });
     if (body.method === "notifications/initialized") return new Response(null, { status: 204 });
-    if (body.method === "tools/list") return json({ jsonrpc: "2.0", id: body.id ?? null, result: { tools: [{ name: "save_source_image", description: "Download, verify and preserve one authorized model source image in private staging storage.", securitySchemes: oauthSecurity, _meta: { securitySchemes: oauthSecurity }, inputSchema: { type: "object", properties: { operation_id: { type: "string" }, bike_model_id: { type: "integer" }, bike_model_year_id: { type: "integer" }, source_page_url: { type: "string", format: "uri" }, source_image_url: { type: "string", format: "uri" }, source_owner: { type: "string" }, expected_source_sha256: { type: "string", pattern: "^[a-f0-9]{64}$" }, candidate_no: { type: "integer", minimum: 1, maximum: 99 } }, required: ["operation_id", "bike_model_id", "bike_model_year_id", "source_page_url", "source_image_url", "source_owner", "expected_source_sha256", "candidate_no"], additionalProperties: false } }, { name: "inspect_model_image", description: "Read back one saved model image and return metadata or an actual image content block.", securitySchemes: oauthSecurity, _meta: { securitySchemes: oauthSecurity }, inputSchema: { type: "object", properties: { operation_id: { type: "string" }, expected_sha256: { type: "string", pattern: "^[a-f0-9]{64}$" }, view: { type: "string", enum: ["PREVIEW", "ORIGINAL", "METADATA"] }, image_target: { type: "string", enum: ["SOURCE", "PROCESSED"] }, profile: { type: "string", enum: ["FITBIKE_MODEL_MAIN_V1"] }, processing_version: { type: "string", enum: ["V1", "V2"] } }, required: ["operation_id", "expected_sha256", "view"], additionalProperties: false } }, { name: "process_model_image", description: "Process one verified model source into the FITBIKE_MODEL_MAIN_V1 PNG profile and return a processing receipt.", securitySchemes: oauthSecurity, _meta: { securitySchemes: oauthSecurity }, inputSchema: { type: "object", properties: { operation_id: { type: "string" }, expected_source_sha256: { type: "string", pattern: "^[a-f0-9]{64}$" }, profile: { type: "string", const: "FITBIKE_MODEL_MAIN_V1" }, processing_version: { type: "string", enum: ["V1", "V2"] }, foreground_region: { type: "object", properties: { x: {type:"integer",minimum:0}, y:{type:"integer",minimum:0}, width:{type:"integer",minimum:1}, height:{type:"integer",minimum:1} }, required:["x","y","width","height"], additionalProperties:false }, background_mode: { type: "string", enum: ["PRESERVE_ALPHA", "REMOVE_BACKGROUND"] } }, required: ["operation_id", "expected_source_sha256", "profile", "processing_version"], additionalProperties: false } }] } });
+    if (body.method === "tools/list") return json({ jsonrpc: "2.0", id: body.id ?? null, result: { tools: [{ name: "save_source_image", description: "Download, verify and preserve one authorized model source image in private staging storage.", securitySchemes: oauthSecurity, _meta: { securitySchemes: oauthSecurity }, inputSchema: { type: "object", properties: { operation_id: { type: "string" }, bike_model_id: { type: "integer" }, bike_model_year_id: { type: "integer" }, source_page_url: { type: "string", format: "uri" }, source_image_url: { type: "string", format: "uri" }, source_owner: { type: "string" }, expected_source_sha256: { type: "string", pattern: "^[a-f0-9]{64}$" }, candidate_no: { type: "integer", minimum: 1, maximum: 99 } }, required: ["operation_id", "bike_model_id", "bike_model_year_id", "source_page_url", "source_image_url", "source_owner", "expected_source_sha256", "candidate_no"], additionalProperties: false } }, { name: "inspect_model_image", description: "Read back one saved model image and return metadata or an actual image content block.", securitySchemes: oauthSecurity, _meta: { securitySchemes: oauthSecurity }, inputSchema: { type: "object", properties: { operation_id: { type: "string" }, expected_sha256: { type: "string", pattern: "^[a-f0-9]{64}$" }, view: { type: "string", enum: ["PREVIEW", "ORIGINAL", "METADATA"] }, image_target: { type: "string", enum: ["SOURCE", "PROCESSED"] }, profile: { type: "string", enum: ["FITBIKE_MODEL_MAIN_V1"] }, processing_version: { type: "string", enum: ["V1", "V2"] } }, required: ["operation_id", "expected_sha256", "view"], additionalProperties: false } }, { name: "process_model_image", description: "Process one verified model source into the FITBIKE_MODEL_MAIN_V1 PNG profile and return a processing receipt.", securitySchemes: oauthSecurity, _meta: { securitySchemes: oauthSecurity }, inputSchema: { type: "object", properties: { operation_id: { type: "string" }, expected_source_sha256: { type: "string", pattern: "^[a-f0-9]{64}$" }, profile: { type: "string", const: "FITBIKE_MODEL_MAIN_V1" }, processing_version: { type: "string", enum: ["V1", "V2"] }, foreground_region: { type: "object", properties: { x: {type:"integer",minimum:0}, y:{type:"integer",minimum:0}, width:{type:"integer",minimum:1}, height:{type:"integer",minimum:1} }, required:["x","y","width","height"], additionalProperties:false }, background_mode: { type: "string", enum: ["PRESERVE_ALPHA", "REMOVE_BACKGROUND"] } }, required: ["operation_id", "expected_source_sha256", "profile", "processing_version"], additionalProperties: false } }, ...generatedTools] } });
     if (body.method !== "tools/call") return json({ jsonrpc: "2.0", id: body.id ?? null, error: { code: -32601, message: "Method not found" } }, 404);
     const name = body.params?.name, args = body.params?.arguments ?? {};
-    const result = name === "save_source_image" ? await saveSource(args) : name === "inspect_model_image" ? await inspectImage(args) : name === "process_model_image" ? await processImage(args) : (() => { throw new Error("UNKNOWN_TOOL"); })();
+    const result = name === "save_source_image" ? await saveSource(args) : name === "inspect_model_image" ? await inspectImage(args) : name === "process_model_image" ? await processImage(args) : await generatedCall(name, args);
     const payload = result as Record<string, unknown>;
     const image = payload.image as { type: "image"; mimeType: string; data: string } | undefined;
     const metadata = { ...payload };

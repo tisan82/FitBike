@@ -14,3 +14,15 @@ export function probeRaster(bytes: Uint8Array) {
     return { width, height, preview, alphaChannel: alpha === true ? "PRESENT" : alpha === false ? "NONE" : "UNOBSERVED" };
   });
 }
+
+import { measureRgba } from "./pixel-geometry.mjs";
+export function validateGeneratedPng(bytes:Uint8Array) {
+  // Reject wrong dimensions before full raster decoding.
+  const h=MagickImage.create();
+  try { h.ping(bytes);if(h.width!==556||h.height!==263)throw Error("GENERATED_DIMENSIONS_INVALID"); }finally{h.dispose();}
+  return ImageMagick.read(bytes,image=>{
+    if(image.width!==556||image.height!==263)throw Error("GENERATED_DIMENSIONS_INVALID");
+    const rgba=image.write(MagickFormat.Rgba,data=>Uint8Array.from(data));
+    return {width:image.width,height:image.height,...measureRgba(rgba,image.width,image.height)};
+  });
+}
