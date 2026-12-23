@@ -43,6 +43,7 @@ function Products({ label, items, loading, error, hasSpecification }: ProductSta
               <span className="block text-sm font-medium text-foreground-secondary">{item.brandName}</span>
               <span className="block truncate font-semibold" title={item.productName}>{item.productName}</span>
               {item.secondaryInformation ? <span className="block text-sm text-foreground-secondary">{item.secondaryInformation}</span> : null}
+              {item.matchNote ? <span className="block text-xs text-foreground-secondary">{item.matchNote}</span> : null}
             </span>
             {item.detailHref ? <span aria-hidden className="ml-3 flex-none">›</span> : null}
           </>
