@@ -22,6 +22,7 @@ export type ConnectedProduct = {
   brandName: string;
   productName: string;
   secondaryInformation: string | null;
+  matchNote?: string | null;
   detailHref: string | null;
   imageUrl?: string | null;
   price?: number | null;

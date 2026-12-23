@@ -2,6 +2,7 @@ import type { ConnectedProduct, ModelDetailData, ModelDetailProductsData } from 
 import {
   findBatteryMappings,
   findBatteryProducts,
+  findPoweroadBatteryProductsBySpec,
   findBrandDetail,
   findBrakeMappings,
   findBrakeProducts,
@@ -149,13 +150,15 @@ export async function getModelDetailProducts(bikeModelYearId: number): Promise<M
     modelYear.battery_standard_code ? findBatteryMappings(modelYear.battery_standard_code) : Promise.resolve([]),
     findBrakeMappings(bikeModelYearId),
   ]);
-  const [tires, batteries, brakes] = await Promise.all([
+  const [tires, batteries, poweroadBatteries, brakes] = await Promise.all([
     findTireProducts(tireMappings.flatMap((item) => item.tire_product_id ?? [])),
     findBatteryProducts(batteryMappings.flatMap((item) => item.battery_product_id ?? [])),
+    findPoweroadBatteryProductsBySpec(modelYear.battery_voltage),
     findBrakeProducts(brakeMappings.flatMap((item) => item.brake_product_id ?? [])),
   ]);
   const tireMap = new Map(tires.map((p) => [p.tire_product_id as number, { id: p.tire_product_id as number, brandName: p.brand_name, productName: p.product_name as string, secondaryInformation: joinParts([p.tire_size_full, p.load_index, p.speed_index, p.tube_type]), detailHref: `/tire-detail/${p.tire_product_id}` }]));
-  const batteryMap = new Map(batteries.map((p) => [p.battery_product_id as number, {
+  const batteryRows = [...batteries, ...poweroadBatteries.filter((poweroad) => !batteries.some((battery) => battery.battery_product_id === poweroad.battery_product_id))];
+  const batteryMap = new Map(batteryRows.map((p) => [p.battery_product_id as number, {
     id: p.battery_product_id as number,
     brandName: p.brand_name,
     productName: p.spec_code as string,
@@ -167,7 +170,13 @@ export async function getModelDetailProducts(bikeModelYearId: number): Promise<M
   const brakeMap = new Map(brakes.map((p) => [p.brake_product_id as number, { id: p.brake_product_id as number, brandName: p.brand_name, productName: p.product_name as string, secondaryInformation: joinParts([p.brake_type, p.compatible_code]), detailHref: null }]));
   const connectedTires = connect(tireMappings.map((m) => ({ id: m.id, position_type: m.position_type, productId: m.tire_product_id as number })), tireMap);
   const connectedBrakes = connect(brakeMappings.map((m) => ({ id: m.id, position_type: m.position_type, productId: m.brake_product_id as number })), brakeMap);
-  const connectedBatteries = connect(batteryMappings.map((m) => ({ id: m.id, productId: m.battery_product_id as number })), batteryMap);
+  const connectedBatteries = [
+    ...connect(batteryMappings.map((m) => ({ id: m.id, productId: m.battery_product_id as number })), batteryMap),
+    ...poweroadBatteries.map((product) => ({
+      ...batteryMap.get(product.battery_product_id as number)!,
+      matchNote: "전압·Ah 일치 후보",
+    })),
+  ].filter((product, index, all) => all.findIndex((candidate) => candidate.id === product.id) === index);
   return {
     tire: { front: connectedTires.filter((p) => p.position === "FRONT"), rear: connectedTires.filter((p) => p.position === "REAR") },
     battery: connectedBatteries,
