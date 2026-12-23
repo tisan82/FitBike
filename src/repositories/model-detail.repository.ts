@@ -216,7 +216,7 @@ export const findBatteryMappings = (code: string) => findMappings("08_battery_st
 export const findBrakeMappings = (id: number) => findMappings("09_bike_model_year_brake_product", "id, brake_product_id, position_type, display_order", "bike_model_year_id", id);
 export const findTireProducts = (ids: number[]) => findProducts("04_tire_product", "tire_product_id, brand_name, product_name, tire_size_full, load_index, speed_index, tube_type", "tire_product_id", ids);
 export const findBatteryProducts = (ids: number[]) => findProducts("05_battery_product", "battery_product_id, brand_name, spec_code, voltage, capacity_ah, battery_type, product_image_url, price", "battery_product_id", ids);
-export async function findPoweroadBatteryProductsBySpec(batteryVoltage: string | null) {
+export async function findBatteryProductsBySpec(batteryVoltage: string | null) {
   if (!batteryVoltage) return [];
   const voltage = batteryVoltage.match(/(\d+(?:\.\d+)?)\s*V/i)?.[1];
   const capacity = batteryVoltage.match(/(\d+(?:\.\d+)?)\s*Ah/i)?.[1];
@@ -226,7 +226,6 @@ export async function findPoweroadBatteryProductsBySpec(batteryVoltage: string |
   const { data, error } = await supabase
     .from("05_battery_product")
     .select("battery_product_id, brand_name, spec_code, voltage, capacity_ah, battery_type, product_image_url, price")
-    .eq("brand_name", "POWEROAD")
     .eq("is_active", true);
   if (error) throw new Error(error.message);
   return ((data ?? []) as unknown as ProductRow[]).filter((product) =>
