@@ -227,11 +227,11 @@ export async function findPoweroadBatteryProductsBySpec(batteryVoltage: string |
     .from("05_battery_product")
     .select("battery_product_id, brand_name, spec_code, voltage, capacity_ah, battery_type, product_image_url, price")
     .eq("brand_name", "POWEROAD")
-    .eq("voltage", voltage)
-    .eq("capacity_ah", Number(capacity))
     .eq("is_active", true);
   if (error) throw new Error(error.message);
-  return (data ?? []) as unknown as ProductRow[];
+  return ((data ?? []) as unknown as ProductRow[]).filter((product) =>
+    Number(product.voltage) === Number(voltage) && Number(product.capacity_ah) === Number(capacity),
+  );
 }
 export const findBrakeProducts = (ids: number[]) => findProducts("06_brake_product", "brake_product_id, brand_name, product_name, brake_type, compatible_code", "brake_product_id", ids);
 
