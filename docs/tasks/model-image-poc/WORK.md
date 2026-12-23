@@ -26,3 +26,11 @@ The targeted boundary and mock runtime tests check tool isolation, authenticatio
 - Fixed PROCESSED inspection to validate the processing receipt and `processed_sha256`; SOURCE and PROCESSED now use their respective stored hashes.
 - Added operation/profile/source linkage checks for processing receipt reuse and source receipt read-back validation.
 - Targeted Node tests, ESLint, TypeScript, and diff checks pass. Deno and Supabase Edge Runtime are not installed locally, so ImageMagick WASM execution, output PNG measurements, Storage, and live MCP E2E remain unverified. No deployment or source-image re-download was performed.
+
+## 2026-12-23 production detail repair
+
+- Root cause: model-year image objects and image rows existed, but the detail summary sent Supabase Storage URLs through the Next image optimizer. The production optimizer request returned HTTP 402, causing the component's `onError` fallback to show the generic "준비중" image.
+- Fix: `src/features/model-detail/components/ModelSummary.tsx` now loads a valid Supabase Storage model image unoptimized, while retaining the fallback behavior for missing/failed images.
+- Production data: 18 exact-size tire product mappings were added for 10 of the 14 newly applied model-years. Two official SYM battery codes were added as verified standard/product mappings: CRUiSYM 125 `YTX9-BS / 12V 8Ah` and CRUiSYM 300 `GT12A-BS / 12V 10Ah`.
+- Integrity rule: no battery code was inferred for rows where only an Ah value or no official code was available; those values remain NULL.
+- Validation: changed-file ESLint and `next build` passed. Production API verification must be repeated after the `main` deployment.

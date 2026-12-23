@@ -57,7 +57,7 @@ export function ModelSummary({ model }: { model: ModelDetailData }) {
   return (
     <section className="overflow-hidden rounded-2xl border border-border bg-surface shadow-sm">
       <div className="relative flex aspect-[16/9] items-center justify-center bg-surface-secondary">
-        <Image alt={imageAlt} className={useFallback ? "object-cover" : "object-contain"} fill onError={useFallback || !modelImageUrl ? undefined : () => setFailedUrl(modelImageUrl)} preload sizes="(max-width: 1024px) calc(100vw - 40px), 984px" src={src} unoptimized={useFallback} />
+        <Image alt={imageAlt} className={useFallback ? "object-cover" : "object-contain"} fill onError={useFallback || !modelImageUrl ? undefined : () => setFailedUrl(modelImageUrl)} preload sizes="(max-width: 1024px) calc(100vw - 40px), 984px" src={src} unoptimized={useFallback || Boolean(modelImageUrl)} />
       </div>
       <div className="space-y-5 p-5 sm:p-7">
         <p className="text-2xl font-bold">{model.yearRangeLabel}</p>
