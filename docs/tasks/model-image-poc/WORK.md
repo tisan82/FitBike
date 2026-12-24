@@ -34,3 +34,16 @@ The targeted boundary and mock runtime tests check tool isolation, authenticatio
 - Production data: 18 exact-size tire product mappings were added for 10 of the 14 newly applied model-years. Two official SYM battery codes were added as verified standard/product mappings: CRUiSYM 125 `YTX9-BS / 12V 8Ah` and CRUiSYM 300 `GT12A-BS / 12V 10Ah`.
 - Integrity rule: no battery code was inferred for rows where only an Ah value or no official code was available; those values remain NULL.
 - Validation: changed-file ESLint and `next build` passed. Production API verification must be repeated after the `main` deployment.
+
+### V0.5.3 direct pixel placement
+Remove MagickGeometry/extent from processing; area-average premultiplied RGBA, place on fixed transparent canvas, encode PNG with native deflate, validate decoded bounds. Runtime failure reproduced on V0.5.2: negative height is not allowed. Runtime verification pending deployment; no DB migration.
+
+### V0.5.3 regression follow-up
+Updated stale MagickFormat.Png source assertion, corrected serverInfo version, separated PNG encoder into a testable module and added CRC/zlib/RGBA roundtrip tests. Added full nontransparent pixel and alpha comparison after ImageMagick decode. Test execution and deployment verification pending; no schema or storage changes.
+
+
+### V0.6.0 / V2 foreground preprocessing
+V1 stored outputs and input signatures remain unchanged. V2 supports conservative border-connected uniform color removal, explicit operator vehicle region for transparent input (requires empty perimeter), retained pixel equality, audit counts and review warnings. No generative processing, no automatic removal of attribution/watermarks, no complex background support. Enclosed background and shadows may remain. 8 synthetic assertions executed in JS; Node/Deno full regression and actual source QA pending. No production deployment or migration.
+
+### V0.7 generated-image intake
+Adds isolated private immutable reference manifests, generated PNG fileParams intake, SHA and operation reservation, exact canvas/alpha/bounds checks, pixel readback, per-candidate immutable QA and bounded status queries. No transformation, public publishing, migration or content MCP changes. Provenance and semantic QA are operator attestations. Task enumeration is paginated and not a claim; caller must check candidate status. Same-byte reservation can be recovered only with the same candidate and input. New candidate for rework. Native handoff and deployed runtime remain unverified until tested. Exact PNG sizing may require external deterministic layout before intake; no automatic resize in this version.
