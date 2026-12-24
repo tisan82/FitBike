@@ -155,6 +155,25 @@ relevant lint/test first. Run the full build or regression suite for shared
 runtime boundaries, release risk, or when targeted checks cannot establish
 confidence.
 
+## Repository file and document separation
+
+- `docs/` is the official location for FitBike work documents. Documents that
+  must be available across laptops or sessions through Git belong under the
+  appropriate `docs/` source-of-truth area, `docs/tasks/`, or
+  `docs/history/`.
+- One-time research exports, generated files, review packages, spreadsheets,
+  CSVs, downloaded sources, and other disposable artifacts must be stored in
+  `outputs/` or `backup/`, never at the repository root or in service source
+  directories.
+- `outputs/` is for active local work products. `backup/` is for recoverable
+  material that may later be discarded in one operation. Neither directory is
+  a service runtime dependency or a normal Git commit target.
+- If an artifact becomes a durable product, architecture, data, API, or UX
+  rule, promote the conclusion—not the raw artifact—to the appropriate
+  `docs/` Source of Truth before committing it.
+- Before committing, inspect `git status --short` and the staged file list to
+  ensure only intentional service files and official documents are included.
+
 ## Agent orchestration
 
 This repository uses one accountable Orchestrator with selectively invoked

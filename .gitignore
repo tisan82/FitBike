@@ -49,3 +49,13 @@ next-env.d.ts
 
 # Content Factory review artifacts
 /content-work/
+
+# Local model/year research outputs and audit artifacts
+# Do not commit Excel, CSV, ZIP, PDF, generated images, or backup files from this tree.
+/outputs/
+
+# Disposable local cleanup/archive area
+/backup/
+/Fitbike_webp/
+/supabase/.temp/
+/scripts/__pycache__/
