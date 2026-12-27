@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { AffiliateLink } from "./AffiliateLink";
 
 const title = "제휴 쇼핑";
 const description = "핏바이크에서 쿠팡 홈과 골드박스 제휴 링크를 통해 쇼핑할 수 있습니다.";
@@ -58,16 +59,7 @@ export default function AffiliatePage() {
             </div>
             <h2 className="text-lg font-bold sm:text-xl">{item.name}</h2>
             <p className="mt-2 flex-1 text-base leading-7 text-foreground-secondary">{item.description}</p>
-            <a
-              className="mt-5 inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-primary px-4 py-3 text-center text-base font-bold text-primary-foreground transition hover:bg-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-              href={item.href}
-              rel="sponsored noopener"
-              target="_blank"
-            >
-              {item.label}
-              <span aria-hidden="true">↗</span>
-              <span className="sr-only"> (새 창)</span>
-            </a>
+            <AffiliateLink affiliateId={item.id} href={item.href} label={item.label} />
           </article>
         ))}
       </section>
