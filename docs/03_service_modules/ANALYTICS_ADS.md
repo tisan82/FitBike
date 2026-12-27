@@ -47,6 +47,7 @@ parameter는 사용자를 직접 식별할 수 있는 이름, 전화번호, 이�
 | `part_select` | 타이어·배터리·브레이크 영역 선택 | `part_type` |
 | `product_view` | 활성 상품 상세 조회 | `product_type`, `product_id`, `brand` |
 | `purchase_link_click` | 외부 판매처 CTA 실행 | `product_id`, `destination` |
+| `affiliate_click` | `/affiliate`의 외부 제휴 쇼핑 CTA 실행 | `affiliate_partner`, `affiliate_id`, `source` |
 | `content_view` | 공개 콘텐츠 상세 조회 | `content_key`, `category` |
 | `content_cta_click` | 콘텐츠에서 다음 행동 CTA 실행 | CTA 목적을 나타내는 승인된 parameter |
 
@@ -133,7 +134,10 @@ Production 노출을 함께 확인한다.
 - 페이지 상단에서 경제적 이해관계를 명확히 고지하고, 외부 링크에는 `rel="sponsored noopener"`를 적용한다.
 - 결제, 배송, 반품은 외부 판매처에서 처리한다. FitBike의 모델·연식 규격 확인과 구분한다.
 - 이 페이지를 AdSense 수익화 대상으로 추가하지 않는다. 자동 광고 제외 상태는 기존 AdSense 관리 화면에서 별도 검증한다.
-- 제휴 클릭 이벤트는 별도의 Tracking Spec 확정 후 추가하며, 기존 상품 구매 이벤트를 임의로 재사용하지 않는다.
+- 제휴 클릭 이벤트는 `affiliate_click`을 사용하고 기존 상품 구매 이벤트를 재사용하지 않는다.
+- `affiliate_partner=coupang`, `affiliate_id=coupang-home|coupang-goldbox`, `source=affiliate_page`를 GTM dataLayer로 전송한다. 원본 제휴 URL, 개인정보는 이벤트 parameter에 포함하지 않는다.
+- 클릭 또는 키보드 활성화와 가운데 버튼 클릭 시만 발행하며, 자동 이동·페이지 진입에는 발행하지 않는다. 기존 링크의 기본 동작을 변경하지 않는다.
+- GTM에서는 Custom Event `affiliate_click`을 1개 GA4 Event 태그에 연결하고 동일 이름의 Data Layer Variable 3개를 event parameter로 매핑한다. 동일 CTA에 별도 GTM 클릭 트리거로 `affiliate_click`을 중복 생성하지 않는다. GA4 수신 여부는 GTM 게시 후 Preview 및 Realtime에서 확인한다.
 
 ## CMP and Consent Mode
 
