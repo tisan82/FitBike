@@ -126,6 +126,15 @@ Production 노출을 함께 확인한다.
 광고는 핵심 CTA, 표, 규격, 경고, 모델 선택, 구매 CTA와 시각적으로 혼동되거나 이를 가리지 않아야
 한다. 모바일에서 CLS, 스크롤 방해, accidental click 위험과 Core Web Vitals 영향을 확인한다.
 
+## Affiliate Shopping
+
+- `/affiliate`는 FitBike의 외부 제휴 쇼핑 게이트웨이다. Fitment 결과나 상품 추천이 아니며, `noindex, follow`로 제공하고 sitemap에는 포함하지 않는다.
+- 승인된 제휴 URL만 사용하며, 사용자가 명시적으로 선택한 CTA에서만 외부 판매처로 이동한다. 자동 이동 및 광고 영역의 비의도적 클릭 유도는 금지한다.
+- 페이지 상단에서 경제적 이해관계를 명확히 고지하고, 외부 링크에는 `rel="sponsored noopener"`를 적용한다.
+- 결제, 배송, 반품은 외부 판매처에서 처리한다. FitBike의 모델·연식 규격 확인과 구분한다.
+- 이 페이지를 AdSense 수익화 대상으로 추가하지 않는다. 자동 광고 제외 상태는 기존 AdSense 관리 화면에서 별도 검증한다.
+- 제휴 클릭 이벤트는 별도의 Tracking Spec 확정 후 추가하며, 기존 상품 구매 이벤트를 임의로 재사용하지 않는다.
+
 ## CMP and Consent Mode
 
 Google CMP는 EEA, 영국, 스위스 대상 메시지만 활성화한다. 한국 전용 CMP 메시지는 만들지 않는다.
