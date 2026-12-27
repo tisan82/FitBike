@@ -128,6 +128,18 @@ export default async function HomePage() {
         </div>
       </section>
 
+      <section className="px-5 pb-8 sm:pb-12" aria-labelledby="affiliate-shopping-title">
+        <div className="mx-auto flex max-w-5xl flex-col gap-4 rounded-2xl border border-border bg-surface-secondary p-5 sm:flex-row sm:items-center sm:justify-between sm:p-6">
+          <div>
+            <h2 className="text-xl font-bold" id="affiliate-shopping-title">제휴 쇼핑</h2>
+            <p className="mt-2 text-base leading-7 text-foreground-secondary">쿠팡 홈과 골드박스 제휴 링크를 통해 쇼핑할 수 있습니다.</p>
+          </div>
+          <Link className="inline-flex min-h-12 shrink-0 items-center justify-center rounded-xl border border-border bg-surface px-5 py-3 font-semibold text-primary transition hover:border-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary" href="/affiliate">
+            제휴 쇼핑 바로가기 →
+          </Link>
+        </div>
+      </section>
+
       <section className="px-5 py-12 sm:py-16" id="guides">
         <div className="mx-auto max-w-5xl">
           <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
